@@ -48,36 +48,17 @@ const SIGNED_OUT: VenuePageViewer = {
 
 export const Route = createFileRoute('/venues/$did')({
   loader: async ({ params, context }) => {
-    // Junk params (crawler guesses, typos) must 404, not surface the server
-    // fn validator's throw as a crash page.
+    // Junk params must 404, not crash on the validator's throw.
     if (!isDid(params.did)) throw notFound()
     const ref = { did: params.did }
-    // The News rail's read, primed but never awaited (the activity.tsx
-    // pattern): a dropped-promise prefetch warms the hover preload and the
-    // SSR pass for free, while awaiting it would put a 4s-worst-case
-    // appview fetch between the click and the page.
+    // Never awaited: a slow appview read must not sit between the click and the page.
     void context.queryClient.prefetchQuery(venueNewsQuery(params.did))
-    // The public halves go through the shared query cache, so the router's
-    // preload-on-intent and the navigation that follows it are one fetch (see
-    // venueProfileQuery). The viewer's own state deliberately does not: it is
-    // per-session and would be wrong to serve another viewer from cache.
-    //
-    // Primed, not returned: the component reads both out of the query cache,
-    // and returning them here would serialize the venue into the SSR payload
-    // a second time alongside the dehydrated queries.
+    // Viewer state stays out of the shared cache: it is per-session.
     const [profile, read] = await Promise.all([
-      // fetchQuery, not ensureQueryData: `known: false` is a 404, and a 404
-      // never mounts the component that would refresh this entry, so a value
-      // handed back stale is a 404 that outlives its own staleTime — a venue
-      // whose first event lands a moment after someone guessed its URL would
-      // keep 404-ing on client navigation. fetchQuery still answers from cache
-      // inside staleTime; past it, it awaits the refetch instead of returning
-      // the stale answer and revalidating behind the render.
+      // fetchQuery, not ensureQueryData: a 404 never mounts the component that would
+      // refresh the entry, so a stale `known: false` would outlive its staleTime.
       context.queryClient.fetchQuery(venueProfileQuery(params.did)),
-      // Viewer state is decoration on a venue this app knows, so its failure
-      // must not take the public page down — but the failure is kept, not
-      // flattened to SIGNED_OUT, because on an unknown venue `isOwner` is
-      // load-bearing (see below).
+      // Failure kept, not flattened to signed-out: `isOwner` matters on an unknown venue.
       fetchVenueViewer(ref).then(
         (viewer) => ({ viewer, failure: null }),
         (failure: unknown) => ({ viewer: SIGNED_OUT, failure }),
@@ -86,33 +67,22 @@ export const Route = createFileRoute('/venues/$did')({
         venueEventsInfiniteQuery(params.did),
       ),
     ])
-    // Unknown means the DID neither published events we indexed nor claimed a
-    // presence — not a venue this app knows. The one caller allowed past that
-    // is the venue account itself, or an event-less venue would 404 before
-    // its owner could ever reach the claim form.
+    // Only the venue's own account gets past an unknown DID, so an event-less owner
+    // can reach the claim form.
     if (!profile.known) {
-      // A failed viewer read is not "not the owner": swallowing it here would
-      // 404 a venue owner out of their own claim form over a session-store
-      // blip, with no way to tell that from a genuine stranger. Surface the
-      // real failure instead — on a known venue the same failure stays
-      // swallowed, which is where the decoration argument actually holds.
+      // A failed viewer read isn't "not the owner": surface it rather than 404.
       if (read.failure !== null) throw read.failure
       if (!read.viewer.isOwner) throw notFound()
     }
     return { viewer: read.viewer }
   },
   component: VenuePage,
-  // Still awaited, where the feed routes stopped (VEN-996): this loader
-  // decides whether the page is a venue at all — `known: false` with a viewer
-  // who isn't the owner is a notFound(), and an unknown venue's `isOwner` read
-  // is what keeps an owner out of a 404 on their own claim form. Streaming it
-  // would flush a venue page and a 200 before any of that was settled. So the
-  // wait stays, and the click is acknowledged by a skeleton instead.
+  // Still awaited, unlike the feed routes: the loader decides notFound(), and
+  // streaming would flush a 200 first.
   pendingComponent: VenuePending,
 })
 
-// A wrapper rather than the skeleton itself: the stand-in has to be shaped to
-// the viewer's Images setting, and a route's pendingComponent takes no props.
+// pendingComponent takes no props; the skeleton needs the Images setting.
 function VenuePending() {
   const { view } = useFeedView()
   return <VenueSkeleton view={view} />
@@ -122,55 +92,38 @@ function VenuePage() {
   const t = useTranslate()
   const { did } = Route.useParams()
   const { viewer } = Route.useLoaderData()
-  // The session, not `viewer.isOwner`: the cards ask whose repo the record is
-  // in, which is the same question on every surface.
+  // The session, not `viewer.isOwner`: the cards ask whose repo the record is in.
   const viewerDid = useLoaderData({ from: rootRouteId })?.did ?? null
-  // The loader already awaited this query, so it is a cache read, not a fetch.
   const page = useSuspenseQuery(venueProfileQuery(did)).data
-  // Non-suspense on purpose: a failed fetchNextPage must degrade to an inline
-  // retry instead of rethrowing and unmounting the pages already rendered.
+  // Non-suspense: a failed fetchNextPage degrades to an inline retry.
   const { data, error, fetchNextPage, hasNextPage, isFetchingNextPage } =
     useInfiniteQuery(venueEventsInfiniteQuery(did))
   const pages = useMemo(() => data?.pages ?? [], [data])
-  // Dedupe across pages as defense in depth (see dedupeByUri).
   const events = useMemo(
     () => dedupeByUri(pages.flatMap((p) => p.events)),
     [pages],
   )
-  // Across all pages, not just the ones loaded — what the follow gate and the
-  // empty state are actually asking about.
+  // Across all pages, not just the ones loaded.
   const matched = pages[0]?.matched ?? 0
 
   const timeZone = useViewerTimeZone()
-  // The public half refuses to resolve a DID this app does not know, so on an
-  // unknown venue — where only its owner gets this far — the identity comes
-  // from the viewer's own session instead (see VenuePageViewer.ownerProfile).
+  // The public half refuses unknown DIDs, so for the owner on an unknown venue
+  // the identity comes from their own session.
   const profile = page.profile ?? viewer.ownerProfile
   const title = venueTitle(did, page.presence, profile, page.eventVenueName)
   const about = page.presence?.description ?? profile?.description
-  // What the venue declared about itself outranks what its events imply —
-  // the venueTitle rule, applied to the site link. The derived halves exist
-  // precisely for the venues that never claimed a page here (VEN-1075): a
-  // sidecar-backed publisher links and locates every event, so the site and
-  // the address are knowable with no claim at all. Absent data simply
-  // doesn't render.
+  // What the venue declared outranks what its events imply.
   const link = safeHref(page.presence?.url) ?? page.eventVenueSite
   const address = page.eventVenueAddress
-  // Through the event page's own address machinery, so the venue header's
-  // map target (coordinate agreement included) cannot drift from what an
-  // event's address block would link.
+  // The event page's address machinery, so the two map targets can't drift.
   const addressTarget = address
     ? (addressLines([address])[0]?.map ?? null)
     : null
-  // The clock the sections were bucketed against, kept for the agenda's year
-  // suffixes.
   const { sections, now } = useMemo(() => {
     const clock = new Date()
     return { sections: whenSections(events, clock, timeZone), now: clock }
   }, [events, timeZone])
   const { view } = useFeedView()
-  // The venue's claimed name on its own events, whichever shape they draw in —
-  // the tick the For You feed's cards and rows both buy from it.
   const claimedNames = useMemo(
     () => new Map([[did, page.presence ? (page.presence.name ?? null) : null]]),
     [did, page.presence],
@@ -201,22 +154,16 @@ function VenuePage() {
             />
           ) : null}
           <div className="flex min-w-0 flex-col gap-1">
-            {/* As on the event page: display type plus <main>'s clip turns a
-                long unbroken name into a cut-off one. */}
+            {/* Long unbroken names would be clipped by <main>. */}
             <h1 className="font-display text-4xl font-bold leading-tight tracking-tight wrap-anywhere sm:text-5xl">
               {title}
             </h1>
-            {/* A handle is a domain, and nothing breaks at its dots. The
-                bare DID left this header for the frame's sake (VEN-1075):
-                it is the page's own URL, not a line the design prints. */}
+            {/* A handle is a domain, and nothing breaks at its dots. */}
             {profile?.handle ? (
               <p className="text-sm wrap-anywhere text-muted-foreground">
                 @{profile.handle}
               </p>
             ) : null}
-            {/* The frame's one meta line under the name: the address, then
-                the site (VEN-1075). Each renders only when known — see the
-                derivation notes above. */}
             {address || link ? (
               <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
                 {address ? (
@@ -244,9 +191,7 @@ function VenuePage() {
           </div>
         </div>
         {about ? <Markdown source={about} className="max-w-2xl" /> : null}
-        {/* submitFollow rejects DIDs with no events and no presence, so the
-            owner-only pre-claim page hides the button instead of offering a
-            follow that can only fail. */}
+        {/* submitFollow rejects DIDs with no events and no presence. */}
         {matched > 0 || page.presence ? (
           <FollowVenueButton
             key={`follow-${did}`}
@@ -264,14 +209,9 @@ function VenuePage() {
         ) : null}
       </header>
 
-      {/* The Location Page frame's two tracks (VEN-1075): the event feed,
-          then the News rail of the venue account's own posts. */}
       <div className={VENUE_COLUMNS}>
         <div className="min-w-0">
-          {/* `!hasNextPage` as well as the count: a page whose payloads all
-              vanished hydrates to zero events with more pages still to walk,
-              and "no events from this venue" is the wrong thing to say while
-              the next one is in flight. */}
+          {/* A page of vanished payloads isn't "no events" while more remain. */}
           {events.length === 0 && !hasNextPage ? (
             <div className={FEED_EMPTY_PANEL}>
               <p>{t('venue.noEvents')}</p>
@@ -304,19 +244,9 @@ function VenuePage() {
         </aside>
       </div>
 
-      {/* Below the two tracks rather than inside the feed's: stacked under
-          lg the rail follows the feed, and a pager between them would keep
-          appending pages under the reader's thumb — a rail the layout
-          stacks "so it stays reachable on a phone" that sits past an
-          infinite scroll is never reached. The sentinel's 600px rootMargin
-          still fires well before the grid's bottom edge on desktop, where
-          the feed track is almost always the taller one.
-
-          No `events.length > 0` guard on `failed`: InfinitePager already
-          requires a next page before offering Retry, and a window whose
-          payloads all vanished renders zero events with pages still to
-          walk — exactly where a failure must leave a way forward rather
-          than an empty screen. */}
+      {/* Below both tracks: under lg the rail stacks after the feed, and a pager
+    between them would make it unreachable. No `events.length` guard on
+    `failed`: an all-vanished window still needs a way forward. */}
       <InfinitePager
         hasNextPage={hasNextPage}
         isFetchingNextPage={isFetchingNextPage}

@@ -4,14 +4,6 @@ import { THEME_INIT_SCRIPT, defaultInk, paperContrast } from './theme'
 
 describe('defaultInk', () => {
   it('is the ink the stylesheet actually starts on', () => {
-    // These two hexes are a copy of --ink-default, which the picker cannot
-    // read at the moment it needs a starting value. Nothing but this held
-    // them together: a retune of the token left the swatch opening on a
-    // colour the page was not using, and the only other assertion on them —
-    // that they contrast with the paper — stays green through that.
-    //
-    // --ink-default and not --foreground, because it is the token the picker
-    // overrides; --foreground is an alias of it until a viewer chooses.
     expect(defaultInk(false)).toBe(cssToken('ink-default', 'light'))
     expect(defaultInk(true)).toBe(cssToken('ink-default', 'dark'))
   })

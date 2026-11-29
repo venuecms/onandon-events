@@ -39,8 +39,6 @@ describe('cursor codec', () => {
       const t = Date.parse(e.startsAt ?? '') || Number.POSITIVE_INFINITY
       const cursor: FeedCursor = {
         nowMs: NOW,
-        // The bucket a decoded cursor reports always follows from its own
-        // timestamp, so that is what the round trip has to produce.
         bucket: t >= NOW ? 0 : 1,
         t,
         uri: e.uri,
@@ -52,18 +50,11 @@ describe('cursor codec', () => {
   })
 
   it('derives the bucket from the timestamp instead of trusting the wire', () => {
-    // Cursors come back from the client. A hand-edited one claiming the
-    // upcoming bucket for a past timestamp would otherwise make the store's
-    // keyset walk start its upcoming range at that score and serve past
-    // events as upcoming.
     const past = Date.parse('2026-09-20T20:00:00.000Z')
     expect(decodeCursor(`v1|${NOW}|0|${past}|at://x`)?.bucket).toBe(1)
     const future = Date.parse('2026-11-01T20:00:00.000Z')
     expect(decodeCursor(`v1|${NOW}|1|${future}|at://x`)?.bucket).toBe(0)
-    // An undated cursor is always upcoming, whatever the wire says.
     expect(decodeCursor(`v1|${NOW}|1|inf|at://x`)?.bucket).toBe(0)
-    // Still rejected outright if the field itself is garbage, so the format
-    // stays strict rather than merely advisory.
     expect(decodeCursor(`v1|${NOW}|2|${past}|at://x`)).toBeNull()
   })
 
@@ -75,7 +66,6 @@ describe('cursor codec', () => {
     expect(decodeCursor(`v1|${NOW}|0|notanumber|at://x`)).toBeNull()
     expect(decodeCursor(`v1|${NOW}|0|123|`)).toBeNull()
     expect(decodeCursor('v1|notaclock|0|123|at://x')).toBeNull()
-    // The pre-clock cursor format degrades to the first page.
     expect(decodeCursor('v1|0|123|at://x')).toBeNull()
     expect(decodeCursor('garbage')).toBeNull()
   })
@@ -102,8 +92,6 @@ describe('clampLimit', () => {
 
 describe('cursorOfFeedKey', () => {
   it('addresses a feed position from a sort key, bucket derived from it', () => {
-    // The SQL page builds its next cursor from the window's last sort key
-    // rather than from a hydrated event, so this is the encoder that matters.
     const key = { t: Date.parse(today.startsAt ?? ''), uri: today.uri }
     expect(decodeCursor(cursorOfFeedKey(key, NOW))).toEqual({
       nowMs: NOW,
@@ -113,7 +101,6 @@ describe('cursorOfFeedKey', () => {
     })
     const pastKey = { t: Date.parse(past1.startsAt ?? ''), uri: past1.uri }
     expect(decodeCursor(cursorOfFeedKey(pastKey, NOW))?.bucket).toBe(1)
-    // An undated event sorts last among the upcoming ones.
     expect(
       decodeCursor(
         cursorOfFeedKey({ t: Number.POSITIVE_INFINITY, uri: undated.uri }, NOW),

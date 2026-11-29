@@ -1,9 +1,4 @@
 // @vitest-environment jsdom
-//
-// What the author sees once the delete lands: the card's own slot, holding the
-// confirmation. A live DOM and not a static render, because the two things
-// this is about — that the menu's own card is what gets replaced, and where
-// focus goes when it is — only exist across that commit.
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -24,7 +19,6 @@ import type { ComponentProps, ReactNode } from 'react'
 import type { Root } from 'react-dom/client'
 import type { VenueEvent } from '#/lib/events/types'
 
-// A Link outside a RouterProvider throws on its first hook.
 vi.mock('@tanstack/react-router', () => ({
   Link: ({
     to,
@@ -38,12 +32,9 @@ vi.mock('@tanstack/react-router', () => ({
   } & ComponentProps<'a'>): ReactNode => <a href={to} {...rest} />,
 }))
 
-// The confirmed delete, without the server function: what the write does to
-// the PDS is use-delete-event's suite. The mark it leaves is the real one, and
-// is what the card reads.
 vi.mock('#/lib/events/use-delete-event', async () => {
-  // Aliased: this factory is hoisted above the imports, so it cannot reach the
-  // binding at the top of the file and must not shadow it either.
+  // Aliased: the hoisted factory cannot reach the top-level binding and must
+  // not shadow it.
   const { markEventDeleted: mark } = await import('#/lib/events/deleted-events')
   return {
     useEventDelete: (did: string, rkey: string) => ({
@@ -83,8 +74,6 @@ let root: Root | null = null
 let container: HTMLElement | null = null
 
 beforeEach(() => {
-  // The mark lives for the life of the module, which is this whole file in a
-  // run and the whole document in a browser.
   forgetDeletedEvents()
 })
 
@@ -95,8 +84,8 @@ afterEach(() => {
   container = null
 })
 
-// See radius-select.test.tsx: jsdom ships no PointerEvent, and Radix opens the
-// menu on `pointerdown`.
+// jsdom ships no PointerEvent and Radix opens on `pointerdown`; React routes a
+// MouseEvent carrying the pointer fields.
 function pointer(el: HTMLElement, type: string) {
   const event = new MouseEvent(type, { bubbles: true, button: 0 })
   Object.defineProperty(event, 'pointerId', { value: 1 })
@@ -121,9 +110,6 @@ function render(): void {
   )
 }
 
-// The whole way through: the card's menu, its one row, and the question that
-// row asks. Each step is read out of the document *before* its act, since
-// rendering inside one nests a second act and React stops committing.
 function deleteIt(): void {
   const trigger = card().querySelector<HTMLButtonElement>(
     '[aria-haspopup="menu"]',
@@ -148,30 +134,20 @@ describe('a card whose event the author deleted', () => {
 
     deleteIt()
 
-    // The same box: a hole where a card was reads as a layout bug, and the
-    // grid row takes its height from its tallest item.
     const deleted = card()
     expect(deleted.textContent).toBe(en['eventMenu.deleted'])
     expect(deleted.textContent).not.toContain('Drone night')
-    // Nothing left to press — including the menu, which went with the card it
-    // was on.
     expect(deleted.querySelector('[aria-haspopup="menu"]')).toBeNull()
     expect(document.querySelectorAll('[data-slot="event-card"]')).toHaveLength(
       1,
     )
   })
 
-  // The bug this is not allowed to have: held as the card's own state, the
-  // deletion was lost the moment anything remounted the grid — and the Images
-  // switch redraws every event surface with no navigation and no refetch, so
-  // the deleted card came back with a working menu on it.
   it('stays deleted when the surface redraws it', () => {
     render()
     deleteIt()
     expect(card().textContent).toBe(en['eventMenu.deleted'])
 
-    // A remount, which is all the Images switch is to a card: the component
-    // is built again from the same props, with none of its state.
     act(() => root?.unmount())
     container?.remove()
     render()
@@ -183,18 +159,10 @@ describe('a card whose event the author deleted', () => {
     render()
     deleteIt()
 
-    // Radix returns focus to what was focused before the dialog opened, which
-    // this card replaced — without this, focus is on <body> and the next Tab
-    // restarts at the top of the page. It is also what reads the confirmation
-    // out.
     expect(document.activeElement).toBe(card())
-    // And it is not a tab stop for everyone who comes after.
     expect(card().getAttribute('tabindex')).toBe('-1')
   })
 
-  // The dialog can be left while the write runs, so the confirmation can land
-  // when the viewer is already somewhere else on the page — and that is where
-  // their focus belongs.
   it('leaves focus alone when something else holds it', () => {
     render()
     const elsewhere = document.createElement('input')
@@ -208,7 +176,6 @@ describe('a card whose event the author deleted', () => {
     if (!row) throw new Error('the menu drew no row')
     act(() => row.click())
 
-    // Out of the dialog and on with the page, then the write lands.
     const escape = new KeyboardEvent('keydown', {
       key: 'Escape',
       bubbles: true,
@@ -222,10 +189,6 @@ describe('a card whose event the author deleted', () => {
     elsewhere.remove()
   })
 
-  // The placeholder a surface draws for an event deleted earlier in the
-  // session is just a box. Taking focus on that mount would scroll the page to
-  // it — on every arrival at a feed the server still answers with the event,
-  // which it does for the two minutes its caches hold.
   it('does not take focus when it is drawn for an older delete', () => {
     render()
     deleteIt()

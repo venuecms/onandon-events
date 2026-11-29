@@ -14,11 +14,8 @@ import type {
   VenueRef,
 } from './types'
 
-// A venue page is four reads, not one. The three public ones are the same
-// bytes for every viewer and share cache entries across them; the viewer half
-// is session-scoped and must never reach a shared cache — that split is why
-// they are separate endpoints (VEN-862), and apps/api's cache policy enforces
-// it.
+// The viewer half is session-scoped and must never reach a shared cache, which
+// is why it is a separate endpoint from the three public reads.
 
 export function fetchVenueProfile(
   ref: VenueRef,
@@ -55,8 +52,6 @@ export function fetchVenueViewer(
   return api().venues.viewer(ref, options)
 }
 
-// The presence fields travel flat beside the DID, which is the shape the
-// service coerces into a claim — see ClaimRequest.
 export function submitVenueClaim(
   claim: ClaimRequest,
 ): Promise<VenueClaimResult> {

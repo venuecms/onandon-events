@@ -1,15 +1,4 @@
 // @vitest-environment jsdom
-//
-// The search box's own behaviour, which no server render can see: the Search
-// button is gone (the box searches as you type, so it only ever re-asked the
-// question already answered) and so is Clear, whose job the leading icon took
-// — a magnifying glass until there is something to clear, an X after that.
-//
-// What matters about that X is what it does *not* do. The button it replaced
-// reset every filter at once; this one owns the query alone, because it lives
-// inside the box the query is typed into. Every other filter has its own way
-// off — a chip each for tag, artist, location and mode, "Clear location" for
-// the geo triple — so nothing is left without one.
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
@@ -69,9 +58,8 @@ function clearButton(within: HTMLElement) {
   )
 }
 
-// React listens at the root, so setting `.value` and dispatching is not
-// enough on its own — the value tracker has to be bypassed or React reads
-// the change as a no-op and never calls onChange.
+// Setting `.value` directly is seen by React's value tracker as a no-op, so
+// bypass it.
 function type(input: HTMLInputElement, value: string) {
   act(() => {
     const setter = Object.getOwnPropertyDescriptor(
@@ -91,8 +79,6 @@ describe('clearing the search from the box', () => {
     expect(clearButton(el)).not.toBeNull()
   })
 
-  // Pressed, it empties the box and drops `q` from the URL at once rather
-  // than waiting out the as-you-type debounce: a press is not a keystroke.
   it('empties the box and drops the query', () => {
     const { el, patches } = mount({ q: 'drone' })
     expect(box(el).value).toBe('drone')
@@ -101,8 +87,6 @@ describe('clearing the search from the box', () => {
     expect(patches).toEqual([{ q: undefined }])
   })
 
-  // The filters the Clear button used to take with it. Each has its own chip
-  // or line now, and this press must leave every one of them alone.
   it('leaves every other filter where it is', () => {
     const { el, patches } = mount({
       q: 'drone',
@@ -117,15 +101,10 @@ describe('clearing the search from the box', () => {
     expect(patches).toEqual([{ q: undefined }])
   })
 
-  // The route hides the results while the box and the URL disagree. A press
-  // opens that gap exactly as a keystroke does, so the stale results must not
-  // sit there looking settled until the navigation lands.
   it('reports the gap it opens, and closes it when the URL catches up', () => {
     const { el, typing } = mount({ q: 'drone' })
     act(() => clearButton(el)!.click())
     expect(typing.at(-1)).toBe(true)
-    // The navigation arrives: `q` is gone from the URL, and the box already
-    // agrees with it.
     act(() => {
       root!.render(
         <EventFilters
@@ -139,10 +118,6 @@ describe('clearing the search from the box', () => {
     expect(clearButton(el)).toBeNull()
   })
 
-  // The debounce remembers the last value this component pushed so it can
-  // tell its own navigations from external ones. A press has to record the
-  // cleared query there too, or 300ms later the timer wakes up against a
-  // `search.q` the navigation has not replaced yet and puts the text back.
   it('does not let the debounce put the query back', async () => {
     const { el, patches } = mount({ q: 'drone' })
     act(() => clearButton(el)!.click())
@@ -153,8 +128,6 @@ describe('clearing the search from the box', () => {
     expect(box(el).value).toBe('')
   })
 
-  // Focus stays in the box: the press is the start of typing a different
-  // search far more often than it is the end of searching.
   it('leaves the cursor in the box', () => {
     const { el } = mount({ q: 'drone' })
     const input = box(el)

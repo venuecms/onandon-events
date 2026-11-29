@@ -1,15 +1,5 @@
-// Rasterises the riso grain tile so a test can measure it (VEN-1038).
-//
-// Under scripts/ rather than src/:
-// @resvg/resvg-js is a native module, and nothing under scripts/ can be
-// reached from a route, so it can never follow a component into a serverless
-// bundle.
-//
-// Why measure it at all: the grain this replaces was present in the
-// stylesheet, compiled correctly, and invisible. Its noise carried a standard
-// deviation of 1.3/255 once composited — real, assertable, and about five
-// times below the point anyone can see it. Nothing in a unit test or a
-// screenshot review catches that, so the amplitude is asserted here.
+// Under scripts/ so the native @resvg/resvg-js can never reach a serverless bundle. The amplitude is asserted
+// because an earlier grain compiled correctly and was invisible.
 import { Resvg } from '@resvg/resvg-js'
 
 /** How much ink one grain tile lays down, as fractions of full opacity. */
@@ -21,18 +11,8 @@ export type GrainAmplitude = {
 }
 
 /**
- * How much a pixel's alpha predicts its right-hand neighbour's, from -1 to 1.
- *
- * The size of the speck, which no amplitude number sees: a tile of 20px
- * blotches and a tile of 1px specks can carry the same mean and the same
- * deviation, and the first one prints clouds. Adjacent pixels inside a blotch
- * are nearly equal, so this runs to ~1 for them; for grain at about one noise
- * cell per pixel it stays low.
- *
- * The worse of the two axes, not an average over both: `baseFrequency` takes
- * an x/y pair, so `0.9 0.05` is a legal tile of 20px vertical streaks whose
- * rows alone measure as clean as grain. Wrapping at both far edges, because
- * the tile repeats — the column after the last is the first.
+ * How much a pixel's alpha predicts its neighbour's (-1..1): speck size, which amplitude cannot see. The worse
+ * axis, not the mean, since `baseFrequency` can streak one axis alone. Wraps because the tile repeats.
  */
 export function grainNeighbourCorrelation({
   pixels,
@@ -62,7 +42,6 @@ export function grainNeighbourCorrelation({
   return Math.max(acrossRows, downColumns) / variance
 }
 
-/** One rasterised grain tile, as straight RGBA. */
 export type GrainTile = {
   /** RGBA, four bytes per pixel, row-major. */
   pixels: Uint8Array
@@ -70,16 +49,6 @@ export type GrainTile = {
   height: number
 }
 
-/**
- * A grain tile rasterised at 1:1.
- *
- * Separate from the measurement below because the *shape* of the noise is
- * worth asserting on and not just its amplitude: a fine continuous tooth and
- * a sparse spatter of hard specks are different materials on the page, and
- * can be given the same mean and the same deviation. Both have shipped here
- * — the spatter in VEN-1038, the tooth the design actually prints in
- * VEN-1043 — and no summary statistic told them apart.
- */
 export function grainTile(svg: string): GrainTile {
   const rendered = new Resvg(svg, { background: 'transparent' }).render()
   if (rendered.width * rendered.height === 0) {
@@ -100,38 +69,9 @@ export type GrainLayerPlacement = {
 }
 
 /**
- * The veil at every position on the tile, averaged over a `stroke`-wide
- * window, with one entry in `opacities` per layer of grain stacked there.
- *
- * A field and not a single number, because the caller needs two of these at
- * the *same* positions: text and the surface under it see the same page
- * grain, so a worst case assembled from each one's own quantile is a pairing
- * that never occurs. Index i of two fields is one place on the page.
- *
- * Mean alpha is the right measure for how far the grain dims a whole page and
- * the wrong one for whether a letter stays legible under it: the mean is a
- * veil that sits nowhere in particular, and a per-pixel worst case is the
- * darkest single pixel in the tile, which no reader perceives either. What a
- * glyph is read by is the luminance averaged over its stroke, so that is the
- * window.
- *
- * The stacking is per pixel and *then* averaged, which is the order that
- * matters once there is more than one layer. Compositing two layers' p95s
- * would be a worst case neither of them meets at the same place, and comes
- * out around a fifth of a contrast point pessimistic here.
- *
- * Each layer carries its own offset into the tile, and the caller supplies
- * them because the answer moves with them: the page's layer is fixed to the
- * viewport and a panel's is anchored to the panel, so their relative
- * alignment is whatever the layout happens to produce. Near register the two
- * speckles correlate and the worst windows get darker — enough to move the
- * veiled-AA figure by about 0.06 of contrast — so an arbitrary fixed pair
- * would be reporting one reachable alignment out of many. theme.test.ts
- * sweeps them and takes the worst.
- *
- * Wraps at both edges, because the tile repeats. `stroke` is in tile pixels,
- * which are CSS pixels while mask-size matches the tile's own dimensions —
- * which theme.test.ts asserts.
+ * The veil per tile position averaged over a `stroke`-wide window (what a glyph is read by), stacking layers per
+ * pixel before averaging. A field so text and surface pair at the same positions; the offsets move the answer,
+ * which is why theme.test.ts sweeps them.
  */
 export function grainStrokeField(
   { pixels, width, height }: GrainTile,
@@ -172,14 +112,7 @@ export function grainStrokeField(
   return windows
 }
 
-/**
- * The alpha distribution of a grain tile.
- *
- * The tile is a mask: `riso-grain` supplies the colour with
- * `background-color` and lets this document decide only *where* the ink
- * lands, which is what lets one tile serve both modes. So alpha is the whole
- * signal, and the RGB channels carry nothing worth measuring.
- */
+/** Alpha only: the tile is a mask and `riso-grain` supplies the colour. */
 export function grainAmplitude(svg: string): GrainAmplitude {
   const { pixels, width, height } = grainTile(svg)
   const count = width * height

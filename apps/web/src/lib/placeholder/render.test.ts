@@ -8,7 +8,6 @@ const SEEDS = [3, 17, 99, 1121, 2026]
 const svgOf = (url: string) =>
   decodeURIComponent(url.slice(url.indexOf(',') + 1))
 
-// Every `M x yh0` subpath across the drawing's width-bucketed paths.
 const dotsOf = (svg: string) =>
   [...svg.matchAll(/d='([^']*)'/g)].flatMap(([, d]) =>
     d.split('M').filter(Boolean),
@@ -30,22 +29,16 @@ describe('renderPlaceholder', () => {
     expect(svg).toContain(
       `viewBox='0 0 ${PLACEHOLDER_SIZE.width} ${PLACEHOLDER_SIZE.height}'`,
     )
-    // Rendering is lossless: one subpath per generated dot.
     expect(dotsOf(svg)).toHaveLength(
       placeholderDots({ seed: 1121, variant: true, ...PLACEHOLDER_SIZE })
         .length,
     )
     expect(svg).not.toContain('NaN')
-    // Nothing that can break out of url("…") or the data: URL survives
-    // escaping: no double quotes by construction, no raw < > #.
     const payload = url.slice(url.indexOf(',') + 1)
     expect(payload).not.toMatch(/["<>#]/)
   })
 
   it('draws dots only: every subpath is zero-length under a round cap', () => {
-    // The dot IS the linecap — a zero-length subpath paints a disc of
-    // diameter stroke-width. Any line command with extent here would put
-    // strokes back into a texture the issue asked to be dots.
     for (const seed of SEEDS) {
       const svg = svgOf(renderPlaceholder(seed, seed % 2 === 0))
       expect(svg).toContain("stroke-linecap='round'")
@@ -57,15 +50,11 @@ describe('renderPlaceholder', () => {
 
   it('ships no dot that lies outside the viewBox', () => {
     const { width, height } = PLACEHOLDER_SIZE
-    // Generous margin: a dot paints half its stroke width past its centre.
     const MARGIN = 8
     for (const seed of SEEDS) {
       for (const variant of [true, false]) {
         const url = renderPlaceholder(seed, variant)
-        // The pool (pool.ts) retains every one of these strings for the whole
-        // session and each is inlined into card styles — unbounded growth
-        // must fail loudly. The dot pitch puts these at ~390KB (max 483,079
-        // over 120), which is what sized the pool.
+        // The pool retains every string for the session; ~390KB (max 483,079 over 120) sized it.
         expect(url.length).toBeLessThan(520_000)
         const dots = dotsOf(svgOf(url))
         expect(dots.length).toBeGreaterThan(0)

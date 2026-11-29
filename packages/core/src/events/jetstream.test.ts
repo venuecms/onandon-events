@@ -19,9 +19,6 @@ const DID = 'did:plc:venue123'
 const EVENT_COLLECTION = 'community.lexicon.calendar.event'
 const EXTRAS = 'com.venuecms.event.extras'
 
-// Pass the collection set explicitly so the suite does not depend on the
-// env-derived module state (JETSTREAM_COLLECTIONS); building it from
-// DEFAULT_EVENT_COLLECTIONS keeps the default config under test too.
 const COLLECTIONS: ReadonlySet<string> = new Set(DEFAULT_EVENT_COLLECTIONS)
 
 function writers() {
@@ -153,7 +150,6 @@ describe('applyCommit', () => {
     )
     expect(p).toBeNull()
     expect(w.upsertEvent).not.toHaveBeenCalled()
-    // The repo is still worth remembering for backfill.
     expect(w.rememberRepo).toHaveBeenCalledWith(DID)
   })
 
@@ -194,16 +190,11 @@ describe('applyCommit', () => {
       w,
       COLLECTIONS,
     )
-    // Extras are keyed by (did, rkey), so the commit needs no idea which
-    // collection the target event lives in — no per-collection fan-out.
     expect(w.upsertExtras).toHaveBeenCalledTimes(1)
     expect(w.upsertExtras.mock.calls[0][0]).toEqual({ did: DID, rkey: 'abc' })
   })
 
   it('carries the sidecar venue name through to the writer', async () => {
-    // Live traffic and a replayed walk must agree about what a sidecar means
-    // (both go through toExtras), or the venue name on an event would depend
-    // on which path ingested it (VEN-1027).
     const w = writers()
     await applyCommit(
       commitMsg({
@@ -222,8 +213,6 @@ describe('applyCommit', () => {
   })
 
   it("drops a venue name a sidecar claims over another repo's event", async () => {
-    // The commit's own repo is DID; the strong ref points elsewhere, so the
-    // lineup still lands (VEN-838's trade) but the attribution does not.
     const w = writers()
     await applyCommit(
       commitMsg({
@@ -362,8 +351,6 @@ describe('applyCommit posts (VEN-867)', () => {
       text: 'come!',
       createdAt: '2026-10-05T10:00:00.000Z',
     })
-    // A user posting is not an event repo — it must not enter the backfill
-    // rotation.
     expect(w.rememberRepo).not.toHaveBeenCalled()
   })
 
@@ -379,8 +366,6 @@ describe('applyCommit posts (VEN-867)', () => {
       w,
       COLLECTIONS,
     )
-    // The socket-side volume filter: the overwhelming majority of posts
-    // must cost nothing — not even a delete probe.
     expect(result).toBeNull()
     expect(w.upsertPostActivity).not.toHaveBeenCalled()
     expect(w.deletePostActivity).not.toHaveBeenCalled()
@@ -487,12 +472,6 @@ describe('applyCommit venue presence', () => {
 
 describe('ingestThenTrim (VEN-835)', () => {
   it('sequences the backfill after the replay and the trim after both', async () => {
-    // The walk must land last to stay authoritative: a replay cut off by its
-    // hard timer writes an older version of any record edited after that
-    // cutoff, and the rev-skip would then stamp the repo fully covered, so a
-    // stale payload would never heal. The trim must come last of all — it
-    // clears the evicted repos' cached revs, and a sweep worker finishing
-    // afterwards would re-stamp one from its pre-trim snapshot.
     const order: string[] = []
     let releaseReplay = () => {}
     let releaseBackfill = () => {}
@@ -525,16 +504,11 @@ describe('ingestThenTrim (VEN-835)', () => {
       postReplayFn,
     })
     await Promise.resolve()
-    // Neither the sweep nor the posts leg has started while the replay is
-    // still writing.
     expect(backfillFn).not.toHaveBeenCalled()
     expect(postReplayFn).not.toHaveBeenCalled()
     releaseReplay()
     for (let i = 0; i < 8; i++) await Promise.resolve()
     expect(backfillFn).toHaveBeenCalledTimes(1)
-    // The posts leg waits for the walk: post upserts are gated on their
-    // quoted event existing, and a dropped post has no backfill to
-    // recover through.
     expect(postReplayFn).not.toHaveBeenCalled()
     expect(trimFn).not.toHaveBeenCalled()
     releaseBackfill()
@@ -542,7 +516,6 @@ describe('ingestThenTrim (VEN-835)', () => {
     expect(order).toEqual(['replay', 'backfill', 'posts', 'trim'])
   })
 
-  // Stub every leg: the defaults open real sockets / hit the store.
   const base = {
     replayFn: async () => undefined,
     postReplayFn: async () => undefined,
@@ -550,7 +523,6 @@ describe('ingestThenTrim (VEN-835)', () => {
   }
 
   it('still sweeps and trims when the replay fails', async () => {
-    // A dead socket must not cost the cron its listRecords sweep.
     const backfillFn = vi.fn(async () => undefined)
     const trimFn = vi.fn(async () => undefined)
     await expect(
@@ -621,9 +593,6 @@ describe('ensureFresh (VEN-835)', () => {
         setMetaFn,
         backfillFn,
         nowMs: NOW,
-        // One memo per deps() call, through the same seam as the other
-        // effects: the default is per-process module state, and inheriting
-        // another test's verdict would make the suite order-dependent.
         memo: { freshUntilMs: 0 },
         ...overrides,
       },
@@ -638,23 +607,17 @@ describe('ensureFresh (VEN-835)', () => {
   })
 
   it('memoizes a fresh verdict for the rest of the proved window', async () => {
-    // VEN-1047: the stamp read led every SSR read path serially; within the
-    // window one read proved, re-reading can only answer fresh again.
     const getMetaFn = vi.fn(async () => String(NOW - 1_000))
     const d = deps({ getMetaFn })
     await ensureFresh(d.base)
     await ensureFresh(d.base)
     await ensureFresh({ ...d.base, nowMs: NOW + 30_000 })
     expect(getMetaFn).toHaveBeenCalledTimes(1)
-    // Past what the stamp proved (stamped NOW-1s, 60s window), the verdict
-    // expires and the stamp is read again.
     await ensureFresh({ ...d.base, nowMs: NOW + 60_000 })
     expect(getMetaFn).toHaveBeenCalledTimes(2)
   })
 
   it('does not memoize a failed stamp read', async () => {
-    // A throwing read reports to its own caller (below) and must not plant
-    // a verdict; the next caller re-asks the store.
     const getMetaFn = vi.fn(async (): Promise<string | null> => {
       throw new Error('store down')
     })
@@ -665,9 +628,6 @@ describe('ensureFresh (VEN-835)', () => {
   })
 
   it('a stale verdict is not memoized while the store stays warm', async () => {
-    // Warm-but-stale returns without stamping (the cron owns that sweep), so
-    // nothing is proved and every call keeps consulting the store — the
-    // behavior VEN-835 pinned, unchanged by the memo.
     const getMetaFn = vi.fn(async () => null)
     const d = deps({ getMetaFn, countEventsFn: async () => 5 })
     await ensureFresh(d.base)
@@ -676,9 +636,6 @@ describe('ensureFresh (VEN-835)', () => {
   })
 
   it('the cold sweep stamp memoizes like a read-back of itself', async () => {
-    // The stamp written before the sweep is the rate limit on re-paying the
-    // budget; the memo mirrors it so the next render in this process skips
-    // straight past the read.
     const getMetaFn = vi.fn(async () => null)
     const d = deps({ getMetaFn })
     await ensureFresh(d.base)
@@ -689,10 +646,6 @@ describe('ensureFresh (VEN-835)', () => {
   })
 
   it('a failed stamp write does not memoize — the next render retries', async () => {
-    // The stamp is the cross-instance rate limit; when it never landed,
-    // other instances will re-enter the cold path, and this process must not
-    // be the one place that stops re-reading. The re-read is also what makes
-    // a failed-and-abandoned sweep recoverable on a single instance.
     const getMetaFn = vi.fn(async () => null)
     const d = deps({ getMetaFn })
     d.setMetaFn.mockImplementation(async () => {
@@ -704,9 +657,6 @@ describe('ensureFresh (VEN-835)', () => {
   })
 
   it('clamps a clock-skewed stamp so the memo window stays bounded', async () => {
-    // A stamp from a machine ahead of this one must not extend the memoized
-    // window by the skew: the verdict holds for at most REFRESH_MS from the
-    // local clock.
     const getMetaFn = vi.fn(async () => String(NOW + 50_000))
     const d = deps({ getMetaFn })
     await ensureFresh(d.base)
@@ -717,20 +667,13 @@ describe('ensureFresh (VEN-835)', () => {
   })
 
   it('never starts a replay from a page render', async () => {
-    // A page function gets ~15s; only /api/cron/replay has the 300s needed
-    // for a ~55s replay. Starting one here would die mid-socket having made
-    // partial out-of-order writes that the rev-skip then pins.
     const d = deps()
     await ensureFresh(d.base)
-    // The only work is the bounded, batch-capped walk.
     expect(d.backfillFn).toHaveBeenCalledTimes(1)
     expect(d.backfillFn.mock.calls[0][0]).toBeTypeOf('number')
   })
 
   it('never blocks a warm render on the sweep budget', async () => {
-    // The sweep blocks the render, so a warm-but-stale store must not pay it:
-    // that would put the budget on the TTFB of every SSR path that outlived
-    // the refresh window, for repos the cron is already sweeping.
     const d = deps({ countEventsFn: async () => 5 })
     await ensureFresh(d.base)
     expect(d.backfillFn).not.toHaveBeenCalled()
@@ -738,8 +681,6 @@ describe('ensureFresh (VEN-835)', () => {
   })
 
   it('skips the sweep while the cron holds the ingest lease', async () => {
-    // A walk landing inside the cron's replay window gets overwritten by that
-    // replay's older record versions.
     const d = deps({ leaseHeldFn: async () => true })
     await ensureFresh(d.base)
     expect(d.backfillFn).not.toHaveBeenCalled()
@@ -757,11 +698,6 @@ describe('ensureFresh (VEN-835)', () => {
   })
 
   it('reports a refresh failure to its own caller, every time', async () => {
-    // One render reaches this from more than one server fn (VEN-862), which
-    // invites collapsing concurrent callers onto a shared promise. It is not
-    // collapsed: the sweep is already single-flighted by runBackfill, and a
-    // shared promise would hand one caller's failure to another — which is
-    // how fetchForYou decides `degraded`. Each caller gets its own answer.
     const boom = new Error('store down')
     const d = deps({
       getMetaFn: async () => {
@@ -787,7 +723,6 @@ describe('ensureFresh (VEN-835)', () => {
   })
 
   it('returns once the budget expires even if the sweep is still running', async () => {
-    // awaitWithBudget abandons a slow sweep so the view still renders.
     const d = deps({ backfillFn: () => new Promise<void>(() => {}) })
     vi.useFakeTimers()
     try {
@@ -808,9 +743,6 @@ describe('canJoinReplay (VEN-835)', () => {
   })
 
   it('abandons a replay promise left behind by a frozen invocation', () => {
-    // The guard lives on globalThis, so a serverless function frozen
-    // mid-replay hands the next invocation a promise that never settles —
-    // and the trim and the cron response both await it.
     expect(canJoinReplay(NOW - STALE, NOW, STALE)).toBe(false)
     expect(canJoinReplay(NOW - 10 * STALE, NOW, STALE)).toBe(false)
   })
@@ -854,7 +786,6 @@ describe('applyCommit rsvp dispatch', () => {
       status: 'going',
       createdAt: '2026-10-02T00:00:00Z',
     })
-    // The actor is a user, not an event repo — it must not enter discovery.
     expect(w.rememberRepo).not.toHaveBeenCalled()
   })
 
@@ -890,8 +821,6 @@ describe('applyCommit rsvp dispatch', () => {
       COLLECTIONS,
     )
     expect(w.upsertRsvpActivity).not.toHaveBeenCalled()
-    // The record is the actor's latest intent; whatever its old version
-    // put in the log must not linger as a stale "going" item.
     expect(w.deleteRsvpActivity).toHaveBeenCalledWith(DID, 'r1')
   })
 
@@ -923,7 +852,6 @@ describe('applyCommit rsvp dispatch', () => {
 })
 
 describe('posts socket parse filter (VEN-867 review)', () => {
-  // Realistic compact frames, as jetstream emits them.
   const frame = (commit: Record<string, unknown>) =>
     JSON.stringify({ did: DID, time_us: 123, kind: 'commit', commit })
 
@@ -967,9 +895,6 @@ describe('posts socket parse filter (VEN-867 review)', () => {
   })
 
   it('never skips deletes, updates, or unrecognized operations', () => {
-    // Deletes carry no body to inspect; updates must reach the clearing
-    // path even when the new record no longer mentions an event; anything
-    // unrecognized parses so wire drift fails open.
     expect(
       shouldSkipPostMessage(
         frame({ operation: 'delete', rkey: 'p1' }),
@@ -996,21 +921,12 @@ describe('posts socket parse filter (VEN-867 review)', () => {
 })
 
 describe('forceReplay write-probe preflight', () => {
-  // These run against the memory store (no REDIS_URL in tests); reset it so
-  // one test's lease or meta writes can't leak into the next.
   beforeEach(() => {
     const g = globalThis as Record<string, unknown>
     delete g['__venue_events_memory_store__']
   })
 
   it('stands down fast and loud when the store refuses writes', async () => {
-    // Production regression (redis at maxmemory): every write fails, so every
-    // ingest leg is doomed — but the pipeline used to grind on until the
-    // platform killed it at maxDuration, losing the status JSON that is the
-    // cron log's only failure signal. The probe fails the run immediately
-    // with the store error in the report, after giving the trim — deletes
-    // are the one command class an OOM redis still accepts — one shot at
-    // freeing memory.
     const setMetaFn = vi.fn(async () => {
       throw new Error("OOM command not allowed when used memory > 'maxmemory'")
     })
@@ -1050,15 +966,10 @@ describe('forceReplay write-probe preflight', () => {
     })
     expect(result.ok).toBe(true)
     expect(replayFn).toHaveBeenCalledTimes(1)
-    // Preflight trim plus the pipeline's own trim leg.
     expect(trimFn).toHaveBeenCalledTimes(2)
-    // The sweep rides a wall-clock deadline (uncapped batch) so the run
-    // always returns its status report before the platform's maxDuration.
     expect(backfillFn).toHaveBeenCalledTimes(1)
     expect(backfillFn.mock.calls[0][0]).toBeUndefined()
     expect(backfillFn.mock.calls[0][1]).toBeTypeOf('number')
-    // A store thrashing at its maxmemory boundary heals every tick and would
-    // otherwise never surface: the original refusal rides the ok report.
     expect(result.healed).toContain('OOM')
   })
 })

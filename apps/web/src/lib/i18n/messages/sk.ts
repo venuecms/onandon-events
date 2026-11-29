@@ -1,21 +1,5 @@
-// Slovak (VEN-1096). See sv.ts for what `satisfies LocaleCatalog` enforces.
-//
-// This is the catalog the plural machinery exists for. Slovak distinguishes
-// four CLDR categories where the other four languages here distinguish two:
-//
-//   one   n = 1              1 podujatie
-//   few   n = 2–4            3 podujatia
-//   many  non-integer n      1,5 podujatia
-//   other everything else    0 and 5+ → 5 podujatí
-//
-// So every count-varying entry below spells out all four. `many` is reachable
-// only for a fractional count, which nothing in this app produces today — it
-// is filled in correctly anyway, because the day something divides a count the
-// wrong case would appear with nothing in the type system to catch it.
-//
-// "Podujatie" rather than "udalosť" for an event: the latter is an occurrence
-// in general, where this app lists things people attend. Informal "ty"
-// throughout, matching the English register.
+// Slovak needs all four plural categories: one (1), few (2–4), many (fractions), other.
+// "Podujatie" rather than "udalosť" (an occurrence in general); informal "ty".
 import type { LocaleCatalog } from './catalog'
 
 export const sk = {
@@ -388,8 +372,7 @@ export const sk = {
   },
 
   'skeleton.signIn': 'prihlásenie',
-  // The verb agrees with "načítanie", not with `{what}`, whose number
-  // varies — "Načítava sa podujatia" was singular against a plural noun.
+  // The verb agrees with "načítanie", not with `{what}`, whose number varies.
   'skeleton.loading': 'Prebieha načítanie: {what}',
   'skeleton.events': 'podujatia',
   'skeleton.savedEvents': 'tvoje uložené podujatia',

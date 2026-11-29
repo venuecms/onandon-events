@@ -52,8 +52,6 @@ export const venueProfileRoute = createRoute({
   },
 })
 
-// The identity a venue's own events imply (name, site, address — VEN-1075),
-// from URIs the caller already holds.
 async function eventVenueIdentityOf(
   did: string,
   uris: string[],
@@ -67,15 +65,8 @@ export const venueProfileHandler: RouteHandler<
   ApiEnv
 > = async (c) => {
   const { did } = c.req.valid('param')
-  // A venue page exists only for DIDs that published events we indexed or
-  // claimed a presence here — the shared rule in presence.ts. Gating before
-  // the appview call keeps this endpoint from being a profile-lookup proxy for
-  // arbitrary DIDs.
-  //
-  // An unknown DID answers 200 rather than 404, and deliberately: "this index
-  // has not seen you publish" is a fact about the index, not about the DID,
-  // and the venue account itself reaches its own identity through the viewer
-  // half with this same answer in hand.
+  // Gated before the appview call so this is no profile-lookup proxy for arbitrary DIDs. An unknown DID is a 200,
+  // not a 404: "not indexed" is a fact about the index, not the DID.
   const identity = await loadVenueIdentity(did)
   const { presence, known } = identity
   if (!known) {
@@ -96,9 +87,7 @@ export const venueProfileHandler: RouteHandler<
     fetchActorProfile(did),
     eventVenueIdentityOf(did, identity.uris),
   ])
-  // Only once something actually identifies the venue: an appview blip on an
-  // unclaimed venue would otherwise pin a page titled by bare DID at the edge
-  // for the whole window.
+  // Only once something identifies the venue, or an appview blip pins a bare-DID page at the edge.
   if (profile || presence) c.var.cachePublicly()
   return c.json(
     {
@@ -121,8 +110,6 @@ export const venueEventsRoute = createRoute({
   security: PUBLIC,
   summary: "One page of a venue's events",
   middleware: [publicCache()] as const,
-  // The DID is the path's, the page is the query's — `venueEventsRequest` is
-  // the two halves joined, which only a caller holding both can satisfy.
   request: { params: venueRefInputSchema, query: pageRequestInputSchema },
   responses: {
     200: {
@@ -138,8 +125,7 @@ export const venueEventsHandler: RouteHandler<
   ApiEnv
 > = async (c) => {
   const { did } = c.req.valid('param')
-  // One clock for the whole scroll session, read off the cursor — see the feed
-  // route, whose ordering and cursor these pages share.
+  // One clock per scroll session, read off the cursor, as on the feed.
   const { resume, cursor, limit } = normalizePageRequest(c.req.valid('query'))
   const now = resume?.nowMs ?? Date.now()
   const page = await cache({
@@ -149,10 +135,7 @@ export const venueEventsHandler: RouteHandler<
     keep: ({ events }) => events.length > 0,
     fetch: () => getVenueEventsPage(did, { cursor, limit }, now),
   })
-  // Only a page that has events. Unlike the feed, "empty" here is a claim
-  // about one DID, not about the store: a venue whose first event lands a
-  // moment from now would otherwise be answered "no events" from the edge for
-  // the whole window.
+  // "Empty" is a claim about one DID whose first event may land any moment, so it stays dynamic.
   if (page.events.length > 0) c.var.cachePublicly()
   return c.json(page, 200)
 }
@@ -183,14 +166,11 @@ export const venueNewsHandler: RouteHandler<
   const posts = await cache({
     type: 'venueNews',
     params: [did],
-    // An empty feed is not worth a cache window: no posts is a claim about one
-    // DID a first post should not have to out-wait. A failed read (null) never
-    // reaches this — the cache layer already refuses to keep a falsy answer.
+    // A first post should not have to out-wait a cache window. A failed read (null) is never kept anyway.
     keep: (p) => p.length > 0,
     fetch: () => fetchVenuePosts(did),
   })
-  // Degraded, not "no posts": the rail offers a retry on a feed it could not
-  // read and an empty state on an account that posted nothing.
+  // Degraded, not "no posts": the rail offers a retry rather than an empty state.
   if (posts === null) return c.json({ posts: [], degraded: true }, 200)
   if (posts.length > 0) c.var.cachePublicly()
   return c.json({ posts, degraded: false }, 200)
@@ -219,8 +199,6 @@ export const venueLabelHandler: RouteHandler<
 > = async (c) => {
   const { did } = c.req.valid('param')
   const label = await loadVenueLabel(did)
-  // The resolved identity of a repo changes rarely, so the edge can answer
-  // repeats; an unresolved label stays dynamic.
   if (label) c.var.cachePublicly()
   return c.json({ label }, 200)
 }

@@ -9,28 +9,12 @@ import type { CardEvent } from '../events/types.ts'
 
 export type SavedList = {
   items: CardEvent[]
-  /**
-   * Bookmarks that refer to an event the store could not produce. Saved
-   * events age out of the retention horizon, so a list that just came back
-   * shorter than the viewer's bookmark collection would be silently
-   * incomplete — the page says how many instead. Counted per event, not per
-   * record: two devices saving at once each write a bookmark.
-   */
+  /** Bookmarked events the store no longer holds, counted per event, not per record. */
   unavailable: number
 }
 
-// The events a set of bookmark subjects *claims*, which is a narrower question
-// than which ones composeSaved will match. community.lexicon.bookmarks.bookmark
-// is a shared community collection: another client's bookmarks of posts,
-// profiles or anything else live in the viewer's copy of it, resolve to no
-// event here, and must not be reported as saved events that went missing —
-// which is what counting every record reference would do.
-//
-// Bounded by eventCollections(), the same bound savedCandidateUris reads. A
-// bookmark of an event under a collection this deployment has stopped
-// ingesting therefore goes uncounted rather than reported missing; that is the
-// quieter half of the trade savedCandidateUris already documents, and it needs
-// JETSTREAM_COLLECTIONS to have been narrowed after the bookmark was written.
+// The events a set of bookmarks claims. The bookmark collection is shared with
+// other clients, so a reference that resolves to no event must not count as missing.
 function bookmarkedEventKeys(savedUris: string[]): Set<string> {
   const collections = new Set(eventCollections())
   const keys = new Set<string>()
@@ -43,31 +27,15 @@ function bookmarkedEventKeys(savedUris: string[]): Set<string> {
   return keys
 }
 
-// The Saved page's list: every event the viewer bookmarked that the store can
-// still resolve, soonest first with undated events last — the order every
-// other event list in the app is read in, so whenSections buckets it the same
-// way (and files what has already happened under "Earlier", which is where a
-// saved event belongs rather than nowhere).
-//
-// Saved alone, with no venue-follow leg: this is the list of things the viewer
-// chose, which is what makes it worth a page of its own next to For You.
-// `string[]` rather than the `Iterable<string>` composeFeed takes, and the
-// difference is load-bearing: this reads the subjects twice (once for the
-// match set, once for the claim set), so a one-shot iterable would quietly
-// report `unavailable: 0` on its second pass. The caller has an array.
+// Takes `string[]`, not an iterable: the subjects are read twice, and a
+// one-shot iterable would report `unavailable: 0` on the second pass.
 export function composeSaved(
   events: CardEvent[],
   savedUris: string[],
 ): SavedList {
-  // Matching stays collection-blind, exactly as composeFeed's does: a bookmark
-  // written against another collection variant of the same record still
-  // addresses the stored event, and refusing it here would hide an event the
-  // For You feed happily shows.
   const saved = refKeysOf(savedUris)
-  // By (did, rkey), not by uri: savedCandidateUris fans each bookmark out
-  // across every ingested collection, so a record the store holds under two
-  // of them comes back as two events with different URIs — one saved event,
-  // which dedupeByUri cannot see and the page must not show twice.
+  // By (did, rkey), not uri: savedCandidateUris fans a bookmark out across
+  // collections, so one saved event can come back under two URIs.
   const seen = new Set<string>()
   const picked: Array<{ event: CardEvent; startMs: number }> = []
   for (const event of events) {
@@ -77,10 +45,7 @@ export function composeSaved(
     picked.push({ event, startMs: startInstantMs(event.startsAt) })
   }
   picked.sort((a, b) => a.startMs - b.startMs)
-  // Counted over what was claimed rather than as a difference of two sizes:
-  // the claim set is the narrow one and the match set the wide one, so
-  // subtracting them could go negative on a viewer whose event turned up via a
-  // bookmark this count deliberately ignores.
+  // Counted over the claims, not as a size difference, which could go negative.
   let unavailable = 0
   for (const key of bookmarkedEventKeys(savedUris)) {
     if (!seen.has(key)) unavailable++

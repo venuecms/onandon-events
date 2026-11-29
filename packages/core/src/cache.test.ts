@@ -31,7 +31,7 @@ function fakeRedis() {
   return { client, values }
 }
 
-// The in-process layer outlives a test, so each test reads its own key.
+// The in-process layer outlives a test.
 function uniqueParams() {
   return [randomUUID()]
 }
@@ -70,10 +70,7 @@ describe('cache', () => {
       fetch: () => Promise.resolve({ value: 1 }),
     })
     expect(client.set).toHaveBeenCalledWith(
-      // The version segment is what a shape change bumps, so this matches it
-      // loosely: what the key has to carry is the environment prefix, *a*
-      // version, and the type. Pinning the digit made a legitimate bump
-      // (VEN-1096's onboarding payload) read as a broken cache key.
+      // Any version, so a legitimate bump doesn't read as a broken key.
       expect.stringMatching(/^test:cache:v\d+:event:/),
       expect.stringContaining('"value":1'),
       { EX: CACHE_TTL_SECONDS },

@@ -3,10 +3,6 @@ import { describe, expect, it, vi } from 'vitest'
 import { SIGNUP_PROVIDERS } from '#/lib/auth/signup-providers'
 import type { ComponentType } from 'react'
 
-// Router and query stand-ins, as in the welcome and site-header suites. The
-// real react-query exports the typeahead query builder needs are passed
-// through as identity functions; useQuery answers with no suggestions, which
-// is the form's resting state.
 vi.mock('@tanstack/react-router', () => ({
   createFileRoute: () => (opts: Record<string, unknown>) => ({
     ...opts,
@@ -51,9 +47,7 @@ describe('login', () => {
   it('wires the handle input up as a combobox over the suggestion list', () => {
     expect(html).toContain('role="combobox"')
     expect(html).toContain('aria-autocomplete="list"')
-    // No suggestions → no listbox in the document, and no aria-controls
-    // either: an IDREF to an element that isn't rendered is a dangling
-    // reference every audit flags.
+    // A dangling aria-controls IDREF is what every audit flags.
     expect(html).not.toContain('role="listbox"')
     expect(html).not.toContain('aria-controls')
   })

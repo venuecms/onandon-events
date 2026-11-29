@@ -1,9 +1,4 @@
-// German (VEN-1096). See sv.ts for what `satisfies LocaleCatalog` enforces.
-//
-// "Venue" is rendered "Veranstalter" (organizer) rather than "Veranstaltungsort"
-// (the room): the app's venues are publishing accounts, and the longer compound
-// would also overflow the nav and chip labels it appears in. Addressed
-// informally ("du") to match the English copy's register.
+// "Venue" is "Veranstalter" (the publishing account, not the room); informal "du".
 import type { LocaleCatalog } from './catalog'
 
 export const de = {
@@ -344,9 +339,7 @@ export const de = {
   },
 
   'skeleton.signIn': 'Anmeldung',
-  // Impersonal, so the verb does not have to agree with `{what}` — which
-  // is sometimes singular ("Veranstaltung") and sometimes plural
-  // ("Veranstaltungen"). "Lädt {what}" was 3rd-person singular either way.
+  // Impersonal, so the verb need not agree with `{what}`'s number.
   'skeleton.loading': 'Wird geladen: {what}',
   'skeleton.events': 'Veranstaltungen',
   'skeleton.savedEvents': 'deine gespeicherten Veranstaltungen',

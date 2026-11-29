@@ -1,41 +1,18 @@
 import { KEY_PREFIX } from '../events/store.ts'
 import { failFastRedisClient } from '../redis.ts'
 
-// The viewer's bookmark and follow collections, cached per viewer.
-//
-// Reading one means paginating that collection out of the viewer's PDS — a
-// serial walk of up to MAX_PAGES round trips whose length a stranger sets
-// (curation.ts). All three For You server fns need both collections, every
-// call: one landing render fires the payload, the Earlier page and (once a
-// filter is on) the filtered read, so a single page load paid six walks, and a
-// filter edit or a scroll page paid two more. Nothing about those answers
-// changes between them.
-//
-// Not cache.ts, which is for answers shared by every viewer.
-//
-// Deliberately *without* the in-process layer graph/follows.ts keeps: this is
-// the viewer's own state, and invalidateSubjects can only reach redis. A copy
-// held in one instance's memory would outlive a save made through another, and
-// the refetch that save triggers can land on either — an unpressed star right
-// after pressing it, which is the bug use-save-toggle.ts exists to avoid. The
-// in-flight map below collapses the concurrent page-load fan-out without
-// holding anything past the walk.
+// Not cache.ts, which is shared by every viewer. No in-process layer either:
+// invalidateSubjects only reaches redis, so a memory copy would outlive a save.
 
-// Short, because the invalidation below is best-effort: it bounds how long a
-// save made in another client — or one whose invalidation lost redis — stays
-// invisible. Long enough that a browsing burst (render, scroll, a dozen filter
-// edits) walks once.
+// Short because invalidation is best-effort.
 const TTL_SECONDS = 120
 
-// Past this the answer is not stored at all. A 5000-bookmark repo (the page
-// cap) is some 400KB of at:// uris, and holding that per viewer would crowd a
-// cache shared with the public event reads.
+// Past this the answer is not stored: it would crowd a cache shared with public reads.
 const MAX_ENTRY_BYTES = 256 * 1024
 
 const REDIS_TIMEOUT_MS = 250
 const getListsRedisClient = failFastRedisClient('viewer-lists')
 
-// Bump when the stored shape changes incompatibly.
 const CACHE_VERSION = 'v1'
 
 export function subjectsKey(viewerDid: string, collection: string): string {
@@ -93,17 +70,10 @@ function parseSubjects(raw: string): string[] | null {
   }
 }
 
-// Concurrent misses for one viewer share one walk: a landing render fires its
-// three feed reads within milliseconds of each other, so this turns six walks
-// into two even with redis down.
 const inFlight = new Map<string, Promise<string[]>>()
 
-// Identity of the walk currently allowed to store for a key. A save made while
-// a walk is already in flight would otherwise be undone by it: the walk reads
-// the collection as it was before the write, invalidateSubjects clears the
-// cache, and the walk then stores its pre-save answer for the whole TTL. A walk
-// whose token has been dropped still answers its own callers — it is only
-// barred from caching.
+// The walk allowed to store for a key. A save mid-walk drops the token, so the
+// walk's pre-save answer is never cached.
 const tokens = new Map<string, object>()
 
 export function resetSubjectsCache(): void {
@@ -123,8 +93,7 @@ export function cachedSubjects(
   const token = {}
   tokens.set(key, token)
   const resolving = resolveSubjects(key, load, deps, token).finally(() => {
-    // Identity-checked: an invalidation mid-walk already replaced these, and
-    // deleting blindly would drop the newer walk's entries.
+    // Identity-checked: an invalidation mid-walk may have replaced the entry.
     if (inFlight.get(key) === resolving) inFlight.delete(key)
     if (tokens.get(key) === token) tokens.delete(key)
   })
@@ -140,19 +109,16 @@ async function resolveSubjects(
 ): Promise<string[]> {
   const stored = await readStored(key, deps)
   if (stored) return stored
-  // A failure propagates uncached: the callers already degrade the page on it,
-  // and remembering it would keep a recovered PDS unused.
+  // Failures are not cached, or a recovered PDS would go unused.
   const subjects = await load()
   if (tokens.get(key) !== token) return subjects
   await writeStored(key, subjects, deps)
-  // Checked again, because the write is not instant: an invalidation that
-  // landed during it dropped a key this call then re-created, and without this
-  // the pre-write list would be served for the whole TTL.
+  // Rechecked: an invalidation during the write would otherwise leave the
+  // pre-write list stored for the whole TTL.
   if (tokens.get(key) !== token) await dropStored(key, deps)
   return subjects
 }
 
-// Cache trouble is never this read's failure: the PDS answers without it.
 async function readStored(
   key: string,
   deps: SubjectsCacheDeps,
@@ -166,8 +132,7 @@ async function readStored(
   }
 }
 
-// Awaited rather than deferred, like cache.ts: a serverless function may freeze
-// the moment it responds.
+// Awaited: a serverless function may freeze the moment it responds.
 async function writeStored(
   key: string,
   subjects: string[],
@@ -190,16 +155,14 @@ async function dropStored(key: string, deps: SubjectsCacheDeps): Promise<void> {
   }
 }
 
-// Called by the writes in curation.ts rather than by their callers, so no new
-// call site can forget and leave the viewer looking at their own stale saves.
+// Called by the writes themselves so no call site can forget it.
 export async function invalidateSubjects(
   viewerDid: string,
   collection: string,
   deps: SubjectsCacheDeps = redisDeps,
 ): Promise<void> {
   const key = subjectsKey(viewerDid, collection)
-  // Before the drop: a walk in flight must be barred from storing the list it
-  // read before this write, whether or not the drop itself succeeds.
+  // Before the drop, so an in-flight walk is barred even if the drop fails.
   tokens.delete(key)
   inFlight.delete(key)
   await dropStored(key, deps)

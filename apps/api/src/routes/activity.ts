@@ -45,13 +45,8 @@ export const accountActivityRoute = createRoute({
 })
 
 /**
- * The account read is intentionally unscoped, and must stay that way: the page
- * is about that account, and a viewer-scoped payload filtered down to it would
- * show a signed-in viewer *less* venue activity than a signed-out one.
- *
- * It still reads the session — to say whether the column is signed in, and to
- * put the viewer first in a card's name slots — so it is no more cacheable
- * than the personal one.
+ * The account read stays unscoped: scoping it would show a signed-in viewer less venue activity than a
+ * signed-out one. It still reads the session, so it is no more cacheable than the personal read.
  */
 export function registerActivityRoutes(app: OpenAPIHono<ApiEnv>): void {
   app.openapi(activityRoute, async (c) =>

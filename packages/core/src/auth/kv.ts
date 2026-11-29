@@ -1,11 +1,5 @@
-/**
- * Minimal key-value contract for auth storage (OAuth state, OAuth sessions,
- * app sessions). Narrow on purpose so it can be backed by Redis in
- * production and a Map in tests/local dev.
- */
 export interface AuthKv {
   get: (key: string) => Promise<string | null>
-  /** @param ttlSeconds expire the key after this many seconds */
   set: (key: string, value: string, ttlSeconds?: number) => Promise<void>
   del: (key: string) => Promise<void>
 }
@@ -21,10 +15,7 @@ export class InMemoryAuthKv implements AuthKv {
     this.now = now
   }
 
-  /**
-   * Expired entries are normally dropped on read, but keys that are never
-   * read again (abandoned OAuth states) would leak — sweep periodically.
-   */
+  /** Abandoned OAuth states are never read again, so they'd leak without a sweep. */
   private sweep(): void {
     if (++this.writesSinceSweep < SWEEP_EVERY_N_WRITES) return
     this.writesSinceSweep = 0
@@ -60,12 +51,7 @@ export class InMemoryAuthKv implements AuthKv {
   }
 }
 
-/**
- * JSON codec + TTL + corrupt-entry recovery over an AuthKv. Nothing
- * OAuth-specific lives here: the OAuth stores and discovery prefs both
- * build on it, so its semantics (delete-on-corrupt, undefined for missing)
- * are owned by the storage layer rather than any one consumer.
- */
+/** Missing reads as undefined; a corrupt entry is deleted. */
 export interface JsonStore<TValue> {
   get: (key: string) => Promise<TValue | undefined>
   set: (key: string, value: TValue) => Promise<void>
@@ -84,7 +70,6 @@ export function createJsonStore<TValue extends NonNullable<unknown>>(
       try {
         return JSON.parse(raw) as TValue
       } catch {
-        // A corrupt entry must not 500 every request that touches it.
         await kv.del(keyFor(key))
         return undefined
       }

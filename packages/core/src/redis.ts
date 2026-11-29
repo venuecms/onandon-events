@@ -4,11 +4,7 @@ import { deployEnv, redisUrl } from './config.ts'
 const CONNECT_TIMEOUT_MS = 5_000
 const MAX_RECONNECT_ATTEMPTS = 3
 
-/**
- * Keeps one environment's keys from reaching another's when they share a redis
- * URL. Production keeps its bare keys, so sessions and the activity log, which
- * live only in redis, survive; everything else is namespaced by its environment.
- */
+/** Production keys stay bare so sessions and the activity log survive; others are prefixed. */
 export function environmentKey(key: string): string {
   const environment = deployEnv()
   return environment === 'production' ? key : `${environment}:${key}`
@@ -17,14 +13,11 @@ export function environmentKey(key: string): string {
 async function connectRedis(url: string, label: string) {
   const client = createClient({
     url,
-    // Without this, commands issued while disconnected queue forever
-    // instead of failing, hanging every caller.
+    // Otherwise commands issued while disconnected queue forever.
     disableOfflineQueue: true,
     socket: {
       connectTimeout: CONNECT_TIMEOUT_MS,
-      // The default strategy retries refused connections forever, which
-      // turns a down Redis into connect()/command promises that never
-      // settle. Give up quickly and surface an error instead.
+      // The default retries forever, leaving promises that never settle.
       reconnectStrategy: (retries) =>
         retries >= MAX_RECONNECT_ATTEMPTS
           ? new Error('redis unreachable')
@@ -41,12 +34,7 @@ async function connectRedis(url: string, label: string) {
 
 export type FailFastRedisClient = Awaited<ReturnType<typeof connectRedis>>
 
-/**
- * A getter for one lazily connected client, for reads on the request path.
- * Resolves to `null` when REDIS_URL is not configured. Neither a failed
- * connect nor a dead connection is memoized: the next caller gets a fresh
- * connection attempt instead of a stale error or a closed client.
- */
+/** Neither a failed connect nor a dead connection is memoized. */
 export function failFastRedisClient(
   label: string,
 ): () => Promise<FailFastRedisClient | null> {

@@ -7,9 +7,6 @@ import { tagKey } from '#/lib/onboarding/first-run'
 import { useTranslate } from '#/lib/i18n/context'
 import type { ReactNode } from 'react'
 
-// Published tags rather than a fixed taxonomy. The heading names three kinds of
-// thing, but atproto calendar records carry one undifferentiated tag list, so
-// one cloud is all there is to draw.
 export function TopicCloud({
   children,
   footer,
@@ -30,11 +27,6 @@ export function TopicCloud({
   )
 }
 
-/**
- * The cloud as a filter control: `page` chips at a time over a feed the
- * selected ones narrow. Shared by the discovery rail and All Events' tag
- * column, which differ only in where the tags come from and how many fit.
- */
 export function TopicChips({
   tags,
   activeTags,

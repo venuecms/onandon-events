@@ -6,15 +6,7 @@ import type { ApiEnv } from '../types.ts'
 
 let warnedAboutMissingSecret = false
 
-/**
- * The bearer check the ingest cron presents, for the routes VEN-1114 brings
- * over.
- *
- * An unset `CRON_SECRET` leaves the route open, which is what
- * `/api/cron/replay` does today and what lets a dev box trigger a replay by
- * hand. On a deployment it is a hole — the route drains the firehose for the
- * better part of a five-minute budget — so it says so once per process.
- */
+/** An unset `CRON_SECRET` leaves the route open for dev, warning once per process since on a deployment it is a hole. */
 export function requireCronSecret() {
   return createMiddleware<ApiEnv>(async (c, next) => {
     const secret = cronSecret()

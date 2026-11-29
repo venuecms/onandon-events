@@ -1,16 +1,8 @@
 import { isObject } from '../utils.ts'
 
-// Server-side auth seam. Record-writing features (RSVP, saved feeds, venue
-// claims) depend only on this interface, so they were able to land before
-// the OAuth login flow (VEN-824/VEN-845) that now implements it.
-
 export type RecordRef = { uri: string; cid: string }
 
-/**
- * A blob as a record embeds it — lexicon JSON, not the client's `BlobRef`
- * instance. The seam deals in the JSON because that is what goes into the
- * record a write path builds, and because a fake can produce one.
- */
+/** Lexicon JSON, not the client's `BlobRef` instance: it goes into a record. */
 export type UploadedBlob = {
   $type: 'blob'
   ref: { $link: string }
@@ -18,13 +10,7 @@ export type UploadedBlob = {
   size: number
 }
 
-/**
- * Read an upload response's blob as the JSON a record embeds, or null when it
- * is not one. `BlobRef.toJSON()` is typed `unknown` and a PDS is free to
- * answer anything, so the shape is checked rather than cast: a record built
- * around a blob ref with no `$link` would be written, accepted, and serve a
- * cover nothing can fetch.
- */
+/** Checked rather than cast: a blob ref with no `$link` would serve a cover nothing can fetch. */
 export function toUploadedBlob(value: unknown): UploadedBlob | null {
   if (!isObject(value)) return null
   const ref = value.ref
@@ -47,8 +33,7 @@ export type ListedRecord = {
   value: Record<string, unknown>
 }
 
-// The subset of com.atproto.repo.* a signed-in viewer's session must expose.
-// All calls operate on the viewer's own repo.
+// Every call operates on the viewer's own repo.
 export type AtprotoSession = {
   did: string
   createRecord: (input: {
@@ -66,15 +51,13 @@ export type AtprotoSession = {
     limit?: number
     cursor?: string
   }) => Promise<{ records: ListedRecord[]; cursor?: string }>
-  /** Put bytes in the viewer's repo and get the ref a record embeds. */
   uploadBlob: (input: {
     bytes: Uint8Array
     mimeType: string
   }) => Promise<UploadedBlob>
 }
 
-// Structural slice of `Agent.com.atproto.repo` — the four calls the seam
-// needs, declared narrowly so tests can fake a repo without an Agent.
+// Narrow, so tests can fake a repo without an Agent.
 export type RepoClient = {
   createRecord: (input: {
     repo: string
@@ -103,18 +86,13 @@ export type RepoClient = {
       cursor?: string
     }
   }>
-  // The one call whose body is bytes rather than a record, so it takes them
-  // positionally with the mime type as the request's encoding. `blob` is the
-  // client's BlobRef instance; only its JSON form belongs in a record, and
-  // both halves are optional because a PDS can answer without either — which
-  // is the case the binding below raises for rather than dereferences.
+  // Both halves optional: a PDS can answer without either, which the binding raises for.
   uploadBlob: (
     data: Uint8Array,
     opts: { encoding: string },
   ) => Promise<{ data: { blob?: { toJSON?: () => unknown } } }>
 }
 
-/** Bind the seam to a repo client, pinning every call to the viewer's repo. */
 export function atprotoSessionFromRepo(
   did: string,
   repo: RepoClient,

@@ -3,9 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { ComponentProps, ReactNode } from 'react'
 import type { VenueEvent } from '#/lib/events/types'
 
-// The same stand-in event-card.test.tsx uses: a Link outside a
-// RouterProvider throws on its first hook, and what these read is the text
-// and structure around it.
+// A Link outside a RouterProvider throws.
 vi.mock('@tanstack/react-router', () => ({
   Link: ({
     to,
@@ -70,14 +68,10 @@ describe('the agenda list', () => {
       }),
     ])
     expect(html).toContain('19:00–22:00')
-    // formatDateLine's full "THURSDAY 10 SEPTEMBER 2026" is what the card
-    // carries; repeating it on every row of a day-keyed list is noise.
     expect(html).not.toContain('SEPTEMBER')
   })
 
   it('still spells out an end that falls on a later day', () => {
-    // The one case a day gutter hides, which is why the row keeps
-    // formatTimeRange rather than printing a bare start time.
     const html = render([
       event({
         startsAt: '2026-09-10T19:00:00Z',
@@ -90,8 +84,6 @@ describe('the agenda list', () => {
   it('names the venue, and ticks it only where the surface knows', () => {
     const events = [event({ startsAt: '2026-09-10T19:00:00Z' })]
     expect(render(events)).not.toContain('verified venue')
-    // Claimed under no name of its own: the line is still the room, so the
-    // tick stays off (venueLine's rule).
     expect(render(events, new Map([['did:plc:venue', null]]))).not.toContain(
       'verified venue',
     )
@@ -101,10 +93,6 @@ describe('the agenda list', () => {
   })
 
   it('prefers the sidecar venue name to the room the event is in', () => {
-    // locations[] names the room a venue booked; venueName is the venue
-    // (VEN-1027). The card makes the same choice through the same helper
-    // (venueLine), so the two lists cannot disagree about who put an event
-    // on.
     const html = render([
       event({
         startsAt: '2026-09-10T19:00:00Z',
@@ -132,8 +120,6 @@ describe('the agenda list', () => {
       event({ rkey: 'b', name: 'Second', startsAt: '2026-09-10T21:00:00Z' }),
       event({ rkey: 'c', name: 'Third', startsAt: '2026-09-11T19:00:00Z' }),
     ])
-    // The rows of a day, and the days themselves. AGENDA_COLUMNS' own gap-2 is
-    // the below-sm stack of the gutter over the rows, a different axis.
     expect(html.match(/<ul class="flex flex-col gap-6">/g)).toHaveLength(2)
     expect(html).toContain(`<div class="flex flex-col ${AGENDA_GAP}">`)
   })

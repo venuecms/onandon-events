@@ -2,37 +2,21 @@ import { createHash } from 'node:crypto'
 import { KEY_PREFIX } from './events/store.ts'
 import { failFastRedisClient } from './redis.ts'
 
-// Read-through cache for public event reads, adapted from venue-platform's
-// packages/api/src/utils/cache: an in-process layer in front of a shared one,
-// falling through to the fetch. Redis replaces Cloudflare KV here.
-//
-// Only for answers that are the same for every viewer. Nothing session-scoped
-// may pass through this: the entries are shared across viewers and instances.
-//
-// Postgres stays the store. Redis only keeps recent API responses, so an entry
-// is one bounded response and never a stand-in for the event rows themselves.
+// Only for answers that are the same for every viewer: entries are shared
+// across viewers and instances.
 
 export const CACHE_TTL_SECONDS = 120
 
-// A slow redis must cost a read this much at most. Its own client, because the
-// store's queues commands indefinitely while it reconnects.
+// Its own client, because the store's queues commands indefinitely while reconnecting.
 const REDIS_TIMEOUT_MS = 250
 const getCacheRedisClient = failFastRedisClient('cache')
 
-// A default feed page fits; a very large response stays in memory and the CDN
-// rather than taking up shared memory for two minutes.
 const MAX_REMOTE_ENTRY_BYTES = 128 * 1024
 
 // Keys carry free-text search terms, so the in-process layer needs a bound.
-// Expired entries are otherwise only replaced when their own key is read again.
 const MEMORY_MAX_ENTRIES = 200
 
 // Bump when a cached payload's shape changes incompatibly.
-//
-// v2: the `onboarding` payload's starter packs carry `titleKey` and
-// `descriptionKey` where they used to carry `title` and `description`. Without
-// a bump, an entry from the previous deploy stays servable for its TTL and the
-// welcome screen reads `pack.titleKey` as undefined.
 const CACHE_VERSION = 'v2'
 
 export type CacheType =
@@ -40,10 +24,6 @@ export type CacheType =
   | 'eventPublishers'
   | 'facetOptions'
   | 'feedPage'
-  // An address lookup. Public, and the entry is what keeps a repeated compose
-  // from being repeated traffic at a free geocoder — for this cache's own TTL
-  // and no longer, which is short against how rarely a coordinate changes but
-  // is the one every type here shares.
   | 'geocode'
   | 'followCandidates'
   | 'mapEvents'
@@ -51,15 +31,12 @@ export type CacheType =
   | 'venueEvents'
   | 'venueNews'
 
-// The expiry travels with the entry, so copying one from redis into memory
-// cannot restart its clock and serve it for longer than the TTL.
+// The expiry travels with the entry, so copying it into memory can't restart its clock.
 type Entry = { expiresAt: number; data: unknown }
 
 const memCache = new Map<string, Entry>()
 const inFlight = new Map<string, Promise<unknown>>()
 
-// Object keys are sorted so the same filters always make the same key,
-// whichever order they were built in.
 function canonicalize(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonicalize)
   if (value === null || typeof value !== 'object') return value
@@ -117,8 +94,7 @@ async function readRemote(key: string): Promise<Entry | null> {
   }
 }
 
-// Awaited rather than deferred: it only happens on a miss, which has just paid
-// for a Postgres read, and a serverless function may freeze once it responds.
+// Awaited: a serverless function may freeze once it responds.
 async function writeRemote(key: string, entry: Entry): Promise<void> {
   try {
     const raw = JSON.stringify(entry)
@@ -145,8 +121,7 @@ async function readThrough<T>(
     return stored.data as T
   }
   const data = await fetch()
-  // Falsy is never cached, so an event that lands a moment after a miss is
-  // found by the next read.
+  // Falsy is never cached, so an event landing just after a miss is found next read.
   if (Boolean(data) && keep(data as NonNullable<T>)) {
     const entry = { expiresAt: Date.now() + CACHE_TTL_SECONDS * 1000, data }
     remember(key, entry)
@@ -155,10 +130,8 @@ async function readThrough<T>(
   return data
 }
 
-// `keep` rejects answers that must not outlive this request, such as an empty
-// store that ingestion may fill seconds from now. `remote: false` keeps an
-// answer out of redis, for reads with too many distinct keys to be worth sharing
-// there. Concurrent misses on one instance share a single fetch.
+// `keep` rejects answers that must not outlive this request (e.g. an empty store
+// ingestion may fill). `remote: false` keeps high-cardinality keys out of redis.
 export async function cache<T>({
   type,
   params = [],

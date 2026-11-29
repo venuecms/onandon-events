@@ -30,8 +30,6 @@ describe('loadLocalEnv', () => {
     expect(process.env.VEN_1111_FROM_FILE).toBe('yes')
   })
 
-  // The precedence a deployment needs: the platform's own environment must
-  // outrank a file that happened to ship in the image.
   it('leaves an already-set variable alone', () => {
     process.env.VEN_1111_ALREADY_SET = 'from the environment'
     const cwd = envDir({ '.env': 'VEN_1111_ALREADY_SET=from the file\n' })

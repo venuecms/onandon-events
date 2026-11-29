@@ -14,18 +14,12 @@ describe('DamageMask', () => {
     }
   })
 
-  // Asked about per tile per click, including for points the caller worked
-  // out from a pointer position — so it has to answer rather than throw.
   it('calls somewhere it has no cell for whole', () => {
     const mask = new DamageMask(100, 100, 10)
     expect(mask.isWhole(10_000, 10_000)).toBe(true)
     expect(mask.isWhole(-1, -1)).toBe(true)
   })
 
-  // What actually comes off the page is the hole, which reaches further out
-  // than the tiles it replaces. Page inside the ring but outside any tile is
-  // gone all the same, and a mask that still called it whole would let a
-  // later overlapping click cut it and throw invisible glass.
   describe('breakRing', () => {
     const square = (
       cx: number,
@@ -54,11 +48,8 @@ describe('DamageMask', () => {
       expect(mask.isWhole(100, 100)).toBe(true)
     })
 
-    // The ring is ragged, so it is not always convex and a scanline that
-    // assumed it was would fill across a notch.
     it('follows a concave ring instead of its hull', () => {
       const mask = new DamageMask(400, 400, 4)
-      // A chevron: the notch between the two arms is outside it.
       mask.breakRing([
         [100, 100],
         [300, 100],
@@ -68,7 +59,6 @@ describe('DamageMask', () => {
       ])
       expect(mask.isWhole(120, 250)).toBe(false)
       expect(mask.isWhole(280, 250)).toBe(false)
-      // In the notch, which the ring goes around rather than through.
       expect(mask.isWhole(200, 280)).toBe(true)
     })
 
@@ -84,11 +74,6 @@ describe('DamageMask', () => {
     })
   })
 
-  // Cells answer by their own centre, so the answer for a point near the rim
-  // of a hole can be wrong by half a cell's diagonal. That has to stay well
-  // under the margin the ring is guaranteed to clear the cut by, or a tile
-  // the hole did erase could come back as whole — and well under a tile, so
-  // a hole cannot take a neighbour the cut never reached with it.
   it('resolves finer than the margin it has to answer within', () => {
     const slop = (MASK_CELL * Math.SQRT2) / 2
     const margin =

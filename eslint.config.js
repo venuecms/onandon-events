@@ -15,8 +15,6 @@ export default [
     },
   },
   {
-    // Build output now sits under apps/web rather than the repo root, so
-    // these have to match at any depth.
     ignores: [
       'eslint.config.js',
       'prettier.config.js',

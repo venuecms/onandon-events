@@ -42,8 +42,7 @@ function fakeRepo() {
         },
       }
     },
-    // Not recorded in `calls`: this is the one repo call with no `repo`
-    // argument to pin — the PDS takes the upload for whoever is authenticated.
+    // Not recorded in `calls`: it has no `repo` argument to pin.
     async uploadBlob(data, opts) {
       uploads.push({ bytes: data, encoding: opts.encoding })
       return {
@@ -112,7 +111,6 @@ describe('atprotoSessionFromRepo', () => {
       cid: 'cid1',
       value: { a: 1 },
     })
-    // A non-object record value degrades to an empty object, never a crash.
     expect(res.records[1].value).toEqual({})
   })
 
@@ -131,9 +129,6 @@ describe('atprotoSessionFromRepo', () => {
     expect(uploads).toEqual([{ bytes, encoding: 'image/jpeg' }])
   })
 
-  // A record built around a ref with no $link would be written, accepted, and
-  // serve a cover nothing can fetch — so the unreadable answer stops here.
-  // An answer carrying no blob at all is the same refusal, not a TypeError.
   it.each([
     ['a ref it cannot read', { data: { blob: { toJSON: () => ({}) } } }],
     ['a blob with no JSON form', { data: { blob: {} } }],
@@ -186,8 +181,6 @@ describe('resolveSession', () => {
     ).toBeNull()
   })
 
-  // The VEN-856 regression: an app session that outlives its grant leaves the
-  // header showing an account every gated feature reports as signed-out.
   it('ends the app session when the grant is gone for good', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const endAppSession = vi.fn(async () => {})
@@ -204,8 +197,6 @@ describe('resolveSession', () => {
     expect(endAppSession).toHaveBeenCalledWith(SID)
   })
 
-  // The opposite failure: redis blinking or a PDS timing out must not sign
-  // people out of a session that is still perfectly good.
   it('keeps the app session when the restore failure is transient', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const endAppSession = vi.fn(async () => {})

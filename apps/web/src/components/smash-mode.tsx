@@ -4,22 +4,9 @@ import { stopSmashing, useSmashing } from '#/lib/smash/store'
 import { cn } from '#/lib/utils'
 import { useTranslate } from '#/lib/i18n/context'
 
-// Smash mode (VEN-1067): the page as a photograph, and every click takes a
-// piece of it off and throws it. The pieces are small and they come to rest
-// near where they were broken, so the mess can be made anywhere on the page
-// and the glass is as breakable as the page was (VEN-1073).
-//
-// Silent. It played a synthesised punk band until VEN-1073, which is why
-// entering it went through a dialog about the volume first; there is no
-// sound to warn anyone about now.
-//
-// Mounted in the document shell and renders nothing at all until someone
-// turns it on from the account menu — which also means it is absent from the
-// server's HTML and from the hydration pass that has to match it, since the
-// flag it reads is false on the server by construction (lib/smash/store.ts).
+// Renders nothing until turned on; the flag is false on the server, so it is
+// absent from SSR and hydration.
 export function SmashMode() {
-  // A separate component so every effect below mounts with the mode and is
-  // torn down with it, rather than guarding each one on the flag.
   return useSmashing() ? <SmashStageView /> : null
 }
 
@@ -29,10 +16,8 @@ function SmashStageView() {
   const stageRef = useRef<SmashStage | null>(null)
   const [ready, setReady] = useState(false)
 
-  // Before the capture effect below, so the screenshot is taken of the page
-  // as it will be displayed: hiding the scrollbar changes the width the
-  // content has to lay out in, and a screenshot taken on the other side of
-  // that would be a pixel-shifted copy of what is underneath it.
+  // Before the capture effect: hiding the scrollbar changes the layout width
+  // the screenshot must match.
   useEffect(() => {
     const { body } = document
     const previous = body.style.overflow
@@ -55,8 +40,6 @@ function SmashStageView() {
         if (live) setReady(true)
       })
       .catch((error: unknown) => {
-        // A page that can't be rasterised (a tainted canvas, a blocked font)
-        // has no smash mode in it. Back out rather than leave a black screen.
         console.error('smash mode could not take the page apart', error)
         if (live) stopSmashing()
       })
@@ -77,25 +60,18 @@ function SmashStageView() {
   }, [])
 
   return (
-    // data-smash is load-bearing: captureFilter drops this subtree, so the
-    // screenshot is of the page and not of the blank canvas covering it.
+    // data-smash is load-bearing: captureFilter drops this subtree from the
+    // screenshot.
     <div
       data-smash="stage"
-      // Black behind the canvas, so the holes read as the page having been
-      // broken through rather than painted over.
       className="fixed inset-0 z-50 bg-[#08080b]"
     >
       <canvas
         ref={canvasRef}
         aria-hidden
-        // Pointer rather than click: it fires on the way down, so the debris
-        // leaves at the moment of impact, and it covers touch without a
-        // second handler.
         onPointerDown={(event) =>
           stageRef.current?.smash(event.clientX, event.clientY)
         }
-        // touch-none so a drag across a phone screen smashes instead of
-        // trying to scroll a page that isn't there.
         className={cn(
           'size-full touch-none select-none transition-opacity duration-150',
           ready ? 'cursor-crosshair opacity-100' : 'opacity-0',

@@ -11,8 +11,6 @@ import type { WhenSection } from '#/lib/display'
 import type { ComponentProps, ReactNode } from 'react'
 import type { VenueEvent } from '#/lib/events/types'
 
-// The same stand-in the card and agenda suites use: a Link outside a
-// RouterProvider throws on its first hook.
 vi.mock('@tanstack/react-router', () => ({
   Link: ({
     to,
@@ -64,8 +62,6 @@ const SECTIONS = whenSections(
   'UTC',
 )
 
-// The same feed with history in it, which is what a filtered read and the
-// paginated Earlier section both hand over.
 const WITH_PAST = whenSections(
   [
     event({
@@ -112,12 +108,9 @@ describe('the For You feed body', () => {
 
   it('draws the Saved page’s agenda in list view, from the same sections', () => {
     const html = render('list')
-    // The agenda's own gutter track, so this really is the Saved layout and
-    // not a grid of one column.
     expect(html).toContain(AGENDA_COLUMNS)
     expect(html).toContain('Tonight')
     expect(html).toContain('On Friday')
-    // Day gutters in place of the Today/This week headings, and no cards.
     expect(html).toContain('Sat 3.10')
     expect(html).toContain('Fri 9.10')
     expect(html).not.toContain(LANDING_FEED_GRID)
@@ -142,8 +135,6 @@ describe('the For You feed body', () => {
   })
 
   it('ticks the same venues in both shapes', () => {
-    // The claim map is the list's, not the row's, so a surface that hands one
-    // over means it in whichever shape the viewer reads it in.
     const claimed = new Map([['did:plc:venue', 'Fylkingen']])
     const ticked = (view: 'grid' | 'list') =>
       renderToStaticMarkup(
@@ -161,21 +152,14 @@ describe('the For You feed body', () => {
   })
 
   it('keeps the heading aside on the page in both shapes', () => {
-    // The calendar export rides it, and a list view that dropped it would
-    // leave the feed with no way to export.
     const aside = <span data-slot="feed-aside" />
     expect(render('grid', aside)).toContain('data-slot="feed-aside"')
     expect(render('list', aside)).toContain('data-slot="feed-aside"')
   })
 
   it('says where the list turns around into the past', () => {
-    // The agenda prints no section titles — that is what makes it the Saved
-    // page's list — but the day gutters run forwards through the upcoming half
-    // and backwards through the past one, so with nothing between them a show
-    // from last month reads as one coming up.
     const html = render('list', undefined, WITH_PAST)
     expect(html).toContain(en['when.earlier'])
-    // Once, and after the upcoming days rather than over them.
     expect(html.match(/<h2/g)).toHaveLength(1)
     expect(html.indexOf('Sat 3.10')).toBeLessThan(
       html.indexOf(en['when.earlier']),
@@ -186,9 +170,6 @@ describe('the For You feed body', () => {
   })
 
   it('wears a titleless track’s offset in list view only', () => {
-    // Beside a titled column, what starts the track is the grid's day heading
-    // — so the grid must not also take the offset standing in for one, which
-    // would drop "Today" a title row below the column next to it.
     const offset = (view: 'grid' | 'list') =>
       renderToStaticMarkup(
         <FeedBody
@@ -205,8 +186,6 @@ describe('the For You feed body', () => {
   })
 
   it('drops the offset once the agenda heads itself', () => {
-    // An all-past list is headed "Earlier", which is a title row of its own —
-    // the same double row the grid branch is kept clear of.
     const html = renderToStaticMarkup(
       <FeedBody
         view="list"
@@ -222,14 +201,11 @@ describe('the For You feed body', () => {
   })
 
   it('heads nothing when the whole list is still to come', () => {
-    // The top of the feed is the Saved page's list exactly: day gutters, no
-    // headings.
     const html = render('list')
     expect(html).not.toContain('<h2')
   })
 
   it('heads the past half even when it is the only half', () => {
-    // What the paginated Earlier section hands it.
     const html = render('list', undefined, WITH_PAST.filter(isPastSection))
     expect(html).toContain(en['when.earlier'])
   })

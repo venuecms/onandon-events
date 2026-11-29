@@ -83,8 +83,6 @@ describe('location selection (VEN-1047)', () => {
     expect(readLocationSelection(jar)).toBeNull()
   })
 
-  // A pick that cannot round-trip (a 0,0 facet aggregate, a label cleanParam
-  // empties) is dropped — and deliberately does NOT destroy the stored one.
   it('an unparseable pick leaves the last good selection in place', () => {
     const jar = memoryJar()
     saveLocationSelection(
@@ -107,8 +105,6 @@ describe('location selection (VEN-1047)', () => {
     })
   })
 
-  // The stored payload is untrusted: a hand-edited cookie, a stale schema, or
-  // another tab's garbage must read as "no selection", never throw.
   it.each([
     ['not json', 'oops'],
     ['wrong shape', JSON.stringify({ kind: 'city' })],
@@ -134,9 +130,6 @@ describe('location selection (VEN-1047)', () => {
     ).toEqual({ kind: 'near-me', lat: 55.6, lng: 13 })
   })
 
-  // The radius persists with the location (VEN-1047 follow-up): a viewer who
-  // widened Stockholm to 100 km gets Stockholm at 100 km back, not Stockholm
-  // at the default.
   describe('the radius riding with a selection', () => {
     it('round-trips with a city pick', () => {
       const jar = memoryJar()
@@ -173,10 +166,6 @@ describe('location selection (VEN-1047)', () => {
       })
     })
 
-    // A pick that doesn't name a radius keeps the stored one: the carry is
-    // the store's own property, so the map's prompt and the welcome flow
-    // can't wipe a widened circle just because they never heard of it. A
-    // cleared location drops it, so the next pick starts at the default.
     it('survives a new pick that names none, and an explicit one wins', () => {
       const jar = memoryJar()
       saveLocationSelection(
@@ -227,8 +216,6 @@ describe('location selection (VEN-1047)', () => {
       })
     })
 
-    // The payload is untrusted; a radius that cannot size a circle must not
-    // take the whole selection down with it — the location is still good.
     it.each([
       ['zero', 0],
       ['negative', -10],
@@ -264,8 +251,6 @@ describe('saveLocationRadius', () => {
     })
   })
 
-  // A radius modifies a location; with none stored there is nothing for it to
-  // persist against — an Anywhere or absent selection stays exactly as it was.
   it('leaves Anywhere and "never chose" alone', () => {
     const anywhere = memoryJar()
     saveLocationSelection({ kind: 'anywhere' }, anywhere)
@@ -277,10 +262,6 @@ describe('saveLocationRadius', () => {
     expect(readLocationSelection(empty)).toBeNull()
   })
 
-  // The picker is rendered from the store, so the two agree in the ordinary
-  // case. What they can disagree about is another tab, which shares this
-  // cookie and cannot tell this one it changed it — and a radius widened for
-  // Stockholm must not come to rest on the city that tab picked.
   it('refuses a radius sized for a location that is not the stored one', () => {
     const jar = memoryJar()
     saveLocationSelection(
@@ -353,9 +334,6 @@ describe('storedLocationPatch', () => {
     ).toEqual({ ...geoFilterPatch(59.3293, 18.0686, 'Stockholm'), radius: 100 })
   })
 
-  // `radius: undefined` is in the patch on purpose: merged over the current
-  // search it clears an orphaned ?radius= left by an earlier location, which
-  // would otherwise silently resize the restored one.
   it('explicitly clears the radius when none is stored', () => {
     const patch = storedLocationPatch({ kind: 'near-me', lat: 55.6, lng: 13 })
     expect(patch).not.toBeNull()
@@ -381,10 +359,6 @@ describe('locationSelectionOfRegion', () => {
   })
 })
 
-// Where the location comes from, now that a URL cannot carry one
-// (VEN-1085): every filtered surface — the loader that primes a feed read,
-// the component that renders it, the header control that labels it — asks
-// this, so all of them search the same place.
 describe('the location in force', () => {
   const STOCKHOLM = {
     kind: 'city',
@@ -401,11 +375,6 @@ describe('the location in force', () => {
     })
   })
 
-  // There is no URL-wins case left to respect: toUrlFilters drops every geo
-  // param, so a search reaching here cannot say where. One that somehow did
-  // — a hand-built object, a caller passing the full filter set back in — is
-  // overruled by the store rather than quietly filtering by coordinates the
-  // viewer did not choose.
   it('overrules a location that reached the search some other way', () => {
     expect(
       withStoredLocation({ lat: 55.6, lng: 13, city: 'Malmö' }, STOCKHOLM),
@@ -415,8 +384,6 @@ describe('the location in force', () => {
     })
   })
 
-  // Anywhere is a choice, and "never chose" is nothing to apply — in both
-  // cases the control is right to read Anywhere.
   it('applies neither an explicit Anywhere nor an absent selection', () => {
     expect(withStoredLocation({ q: 'drone' }, { kind: 'anywhere' })).toEqual({
       q: 'drone',
@@ -426,8 +393,6 @@ describe('the location in force', () => {
     })
   })
 
-  // The radius rides along, so the picker beside the label offers the size
-  // the stored location was last searched at rather than the default.
   it('carries the stored radius with the location it sizes', () => {
     expect(withStoredLocation({}, { ...STOCKHOLM, radiusKm: 100 }).radius).toBe(
       100,
@@ -435,9 +400,6 @@ describe('the location in force', () => {
   })
 })
 
-// Since the location left the URL (VEN-1085) a pick is not a navigation, so
-// nothing re-renders by itself: the store has to say when it changed. This is
-// the signal the header control, the feed and the map all hang off.
 describe('subscribing to the selection', () => {
   it('announces every write and every clear', () => {
     const jar = memoryJar()
@@ -453,8 +415,6 @@ describe('subscribing to the selection', () => {
       jar,
     )
     expect(changes).toBe(2)
-    // Through saveLocationSelection, so the radius picker's write is heard
-    // like any other.
     saveLocationRadius(100, { lat: 59.3293, lng: 18.0686 }, jar)
     expect(changes).toBe(3)
     clearLocationSelection(jar)
@@ -465,24 +425,18 @@ describe('subscribing to the selection', () => {
     expect(changes).toBe(4)
   })
 
-  // A write the parse gate refuses stores nothing, so there is nothing to
-  // hear about — and a subscriber that re-read on it would find the previous
-  // selection and re-render for no reason.
   it('says nothing when the write was refused', () => {
     const jar = memoryJar()
     let changes = 0
     const stop = subscribeToLocationSelection(() => {
       changes += 1
     })
-    // 0,0 is the missing-coordinate sentinel, which usableCoords rejects.
     saveLocationSelection({ kind: 'near-me', lat: 0, lng: 0 }, jar)
     expect(readLocationSelection(jar)).toBeNull()
     expect(changes).toBe(0)
     stop()
   })
 
-  // Every subscriber hears it, and one unsubscribing mid-announcement does
-  // not stop the rest from being told (the set is copied before the walk).
   it('tells every subscriber once', () => {
     const jar = memoryJar()
     const heard: string[] = []

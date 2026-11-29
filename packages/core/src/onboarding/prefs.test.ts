@@ -61,7 +61,6 @@ describe('toDiscoveryPrefs', () => {
         interests: Array.from({ length: 101 }, () => 'x'),
       }),
     ).toThrow()
-    // An oversized single tag is dropped by normalization, not stored.
     expect(
       toDiscoveryPrefs({ region: null, interests: ['x'.repeat(100), 'music'] })
         .interests,
@@ -87,9 +86,7 @@ describe('discovery prefs storage', () => {
   })
 
   it('reads missing or corrupt entries as null', async () => {
-    // The corrupt values are planted under the key the store actually
-    // reads — through environmentKey, like every sibling auth store — or
-    // this test passes vacuously on a key the store never consults.
+    // Planted via environmentKey, or this passes vacuously on an unread key.
     const kv = new InMemoryAuthKv()
     const key = environmentKey(`auth:prefs:discovery:${DID}`)
     await expect(readDiscoveryPrefs(kv, DID)).resolves.toBeNull()
@@ -100,10 +97,6 @@ describe('discovery prefs storage', () => {
   })
 
   it('namespaces the key by environment, like every sibling auth store', async () => {
-    // A preview deployment on the shared Redis must not read or clobber
-    // production viewers' picks. Tests run as 'development', where every
-    // key is prefixed — so the bare key must stay empty after a write, and
-    // the prefixed one must hold it.
     const kv = new InMemoryAuthKv()
     await writeDiscoveryPrefs(kv, DID, { region: null, interests: ['music'] })
     await expect(kv.get(`auth:prefs:discovery:${DID}`)).resolves.toBeNull()

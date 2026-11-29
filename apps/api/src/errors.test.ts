@@ -40,8 +40,6 @@ describe('toProblem', () => {
     })
   })
 
-  // "The appview is slow right now" is not this service being broken, and a
-  // client may retry it.
   it('reads an exhausted appview budget as a gateway timeout', () => {
     expect(toProblem(new RelationshipsBudgetError())).toMatchObject({
       status: 504,
@@ -70,9 +68,6 @@ describe('toProblem', () => {
     })
   })
 
-  // The same rule for a 5xx the service raised deliberately: being sure of the
-  // status does not make the message public, and the text that reaches a 5xx
-  // is a pg error naming the host and the role.
   it('withholds the message of a 5xx HTTPException too', () => {
     expect(
       toProblem(new HTTPException(502, { message: 'upstream said no' })).detail,

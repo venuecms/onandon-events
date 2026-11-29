@@ -8,10 +8,6 @@ import type { RsvpActivityUpsert } from './store.ts'
 import type { DbClient } from '../db/schema.ts'
 import type { VenueEvent } from './types.ts'
 
-// RSVP entries in the social activity log — redis state (see
-// store.posts.test.ts for the shared contract), gated on Postgres holding
-// the subject event.
-
 const NOW = Date.parse('2026-10-04T12:00:00.000Z')
 const ACTOR = 'did:plc:rsvper'
 
@@ -180,8 +176,6 @@ describe.each(['memory', 'redis'] as const)(
 
     it('applies concurrent writes for one record in call order', async () => {
       await store.upsertEvents([makeEvent({ cid: 'c1' })])
-      // Fire without awaiting, like the replay loop does: the chain must keep
-      // the delete after the upsert, or a removed RSVP resurrects as a ghost.
       await Promise.all([
         rsvp('going'),
         store.deleteRsvpActivity(ACTOR, 'rsvp1'),
@@ -226,9 +220,6 @@ describe.each(['memory', 'redis'] as const)(
     })
 
     it('stays empty when the database is unreachable rather than guessing', async () => {
-      // The admission gate is a pg read, so an outage must not quietly admit
-      // (which would park unjoinable members) or quietly drop a write the
-      // caller believed landed. It propagates, like every other store read.
       await db.query(`select 1`)
       clearDbSeam()
       await expect(rsvp('going')).rejects.toThrow()

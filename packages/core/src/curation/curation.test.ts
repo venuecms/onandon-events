@@ -16,8 +16,7 @@ import {
 import { BOOKMARK_COLLECTION, FOLLOW_COLLECTION } from './types.ts'
 import { resetSubjectsCache } from './viewer-lists.ts'
 
-// listSavedUris and listFollowedDids dedupe concurrent walks process-wide, so
-// without this a fake session's pages would answer a later test's walk.
+// The subject walks dedupe process-wide, so a fake session would leak into later tests.
 afterEach(() => {
   resetSubjectsCache()
 })
@@ -29,8 +28,6 @@ type Op =
   | { kind: 'create'; collection: string; record: Record<string, unknown> }
   | { kind: 'delete'; collection: string; rkey: string }
 
-// Pages are keyed per collection so bookmark and follow scans don't bleed
-// into each other within one fake session.
 function fakeSession(
   pagesByCollection: Record<string, ListedRecord[][]> = {},
 ): AtprotoSession & { ops: Op[] } {
@@ -243,8 +240,6 @@ describe('setVenueFollowed', () => {
   })
 
   it('unfollow removes every duplicate follow record', async () => {
-    // Two devices following concurrently can each write a record; one
-    // unfollow must clear them all or the venue sticks in the feed.
     const session = fakeSession({
       [FOLLOW_COLLECTION]: [
         [follow('f1', VENUE_DID), follow('f2', VENUE_DID)],
@@ -269,8 +264,7 @@ describe('unsaveEvent', () => {
             'r3',
             'at://did:plc:venue/events.smokesignal.calendar.event/abc123',
           ),
-          // Collection no longer in JETSTREAM_COLLECTIONS — must still match,
-          // or the bookmark becomes permanently undeletable.
+          // Not in JETSTREAM_COLLECTIONS: must still match, or it's undeletable.
           bookmark('r4', 'at://did:plc:venue/com.example.retired.event/abc123'),
         ],
       ],
@@ -304,10 +298,6 @@ describe('listSavedBookmarks', () => {
   })
 
   it('reports a walk that stopped at the page cap', async () => {
-    // The Saved page says "every event you've saved" and counts the bookmarks
-    // it could not resolve. Past the cap both claims are about a prefix, and
-    // an event missing from the list is missing from the count too — so the
-    // page would be confidently wrong rather than visibly short.
     const pages = Array.from({ length: 60 }, (_, i) => [
       bookmark(
         `r${i}`,
@@ -318,13 +308,10 @@ describe('listSavedBookmarks', () => {
       fakeSession({ [BOOKMARK_COLLECTION]: pages }),
     )
     expect(complete).toBe(false)
-    // Exactly the cap's worth, not the whole collection.
     expect(subjects).toHaveLength(50)
   })
 
   it('is complete for a viewer with no bookmarks at all', async () => {
-    // An empty first page ends the walk, and "nothing saved" has to be
-    // distinguishable from "could not read it all".
     expect(await listSavedBookmarks(fakeSession())).toEqual({
       subjects: [],
       complete: true,
@@ -349,9 +336,6 @@ describe('listSavedUris / listFollowedDids', () => {
     expect(await listFollowedDids(session)).toEqual([VENUE_DID])
   })
 
-  // The page-load case: the three feed server fns each ask for both
-  // collections at once. With no redis configured here this is the in-flight
-  // map alone — a stored answer would cover the sequential reads too.
   it('walks the collection once for reads fired together', async () => {
     const session = fakeSession({
       [BOOKMARK_COLLECTION]: [[bookmark('r1', EVENT_URI)]],
@@ -367,7 +351,6 @@ describe('listSavedUris / listFollowedDids', () => {
       listFollowedDids(session),
     ])
 
-    // One per collection, not one per call.
     expect(listRecords).toHaveBeenCalledTimes(2)
   })
 

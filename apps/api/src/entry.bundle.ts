@@ -1,8 +1,6 @@
 import { bundle } from './build.ts'
 
-// `pnpm bundle`. Writes the server and nothing else: no schema is applied and
-// no deployment is decided, so this is safe to run from anywhere, including a
-// recursive build in another app's deploy.
+// Applies no schema, so it is safe to run anywhere, including another app's recursive build.
 
 const report = await bundle()
 console.info(

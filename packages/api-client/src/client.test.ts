@@ -3,16 +3,8 @@ import { CLIENT_CALLS, uncoveredMethods } from './calls.ts'
 import { createApiClient } from './client.ts'
 import type { FetchLike } from './http.ts'
 
-// What each method puts on the wire. The paths are asserted here as strings
-// and asserted again against the service's router in apps/api — this suite
-// says what the client sends, that one says the service answers it.
-
 type FetchArgs = Parameters<FetchLike>
 
-// What the service answers, which the transport holds it to: JSON, or a 204
-// for the calls the table marks `noContent`. A stub answering 200 for one of
-// those is a service this client refuses to believe, which is the point of the
-// guard — so each test says which kind of call it is making.
 const JSON_OK = () =>
   new Response(JSON.stringify({}), {
     headers: { 'content-type': 'application/json' },
@@ -92,8 +84,6 @@ describe('the reads', () => {
     expect(sent().url.search).toBe('?cursor=c1&limit=12')
   })
 
-  // Flat coordinates: a query string has no encoding for the nested region
-  // that an OpenAPI parameter also agrees on.
   it('flattens a region into coordinates', async () => {
     await client.onboarding.followSuggestions({
       lat: 59.3293,
@@ -126,8 +116,6 @@ describe('the writes', () => {
     expect(sent().body).toEqual({ did: 'did:plc:v', rkey: 'r', saved: false })
   })
 
-  // The service rejects a claim whose body and path disagree, so the path is
-  // taken from the claim and they cannot.
   it('addresses a claim by the DID in its own body', async () => {
     await client.venues.claim({ did: 'did:plc:venue', name: 'Fylkingen' })
 

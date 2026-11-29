@@ -8,29 +8,19 @@ import {
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 
-// Which platform this service runs on is a property of `src/deploy/` and of
-// nothing else. The service itself is a Hono app behind `node dist/server.mjs`
-// — a container, a VM, Fly, Railway, Render, Cloud Run — and moving it is
-// meant to cost one directory, not an audit. That only stays true if it is
-// checked: a platform's variable read "just here" in a build step, or an
-// adapter imported for one helper, is how a service acquires a host it cannot
-// leave, and neither shows up in a review of the diff that did it.
+// The platform lives in `src/deploy/` and nowhere else, so moving hosts costs one directory.
 
 const SRC = resolve(import.meta.dirname, '..')
 const DEPLOY = resolve(SRC, 'deploy')
 const PACKAGE_DIR = resolve(SRC, '..')
 
-/**
- * Everything a host needs: apply the schema, write the server, run it. No
- * adapter is one of them, which is what makes `src/deploy/` deletable.
- */
+/** No adapter among them, which is what makes `src/deploy/` deletable. */
 const PORTABLE_ENTRIES = [
   'entry.migrate.ts',
   'entry.bundle.ts',
   'entry.node.ts',
 ]
 
-/** Every platform with an adapter, by the directory holding it. */
 const ADAPTERS = readdirSync(DEPLOY, { withFileTypes: true })
   .filter((entry) => entry.isDirectory())
   .map((entry) => entry.name)
@@ -51,13 +41,11 @@ function sourcesUnder(dir: string): Array<string> {
   })
 }
 
-/** Where a relative specifier points, with the `.ts` it is written with. */
 function resolveLocal(from: string, specifier: string): string | undefined {
   if (!specifier.startsWith('.')) return undefined
   return resolve(from, '..', specifier)
 }
 
-/** Every file reachable from an entry by a static or dynamic import. */
 function reachableFrom(entry: string): Array<string> {
   const seen = new Set<string>()
   const queue = [entry]
@@ -73,12 +61,7 @@ function reachableFrom(entry: string): Array<string> {
   return [...seen]
 }
 
-/**
- * Every way a platform's name can appear in code: an environment variable
- * (`process.env.VERCEL_ENV`, an identifier), an import, a path, a message.
- * Comments are left out, and deliberately — one saying "not Vercel" is the
- * opposite of a coupling.
- */
+/** Comments are excluded: one saying "not Vercel" is no coupling. */
 function platformMentions(source: ts.SourceFile): Array<string> {
   const found = new Set<string>()
   const patterns = ADAPTERS.map((name) => new RegExp(name, 'i'))
@@ -120,8 +103,6 @@ describe('the service without its adapters', () => {
     })
   }
 
-  // The positive control for the walk above: the adapter's own entry does
-  // reach the app, so a walk that found nothing would have failed here first.
   it('is reached by the adapter, which is the direction that is allowed', () => {
     expect(reachableFrom(resolve(DEPLOY, 'vercel/entry.ts'))).toContain(
       resolve(SRC, 'app.ts'),
@@ -171,9 +152,6 @@ describe('what a host has to run', () => {
     ).toEqual([])
   })
 
-  // The adapter is configuration and a build step, never a runtime
-  // dependency: a package named for one platform in `dependencies` is a
-  // rewrite rather than a deletion when the platform changes.
   it('depends on no platform package at runtime', () => {
     expect(
       Object.keys(manifest.dependencies ?? {}).filter((name) =>

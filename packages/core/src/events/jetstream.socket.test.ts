@@ -1,12 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
 
-// A socket run must settle no matter how its collaborators fail — runReplay
-// awaits it inside the cron pipeline, so a hang here burns the whole function
-// budget and gets killed at the platform's maxDuration with no status report.
-// The ws module is mocked so the runs are driven synthetically; jetstream.ts
-// is imported dynamically inside each test because vi.mock's factory must not
-// run before this module's body has evaluated FakeSocket.
-
 const sockets: FakeSocket[] = []
 
 class FakeSocket {
@@ -29,15 +22,6 @@ vi.mock('ws', () => ({ default: FakeSocket }))
 
 describe('runSocket cursor recording', () => {
   it('settles (as rejected) when the cursor write fails (OOM regression)', async () => {
-    // Regression for the production hang: stop() is fired as `void stop(…)`,
-    // so a throwing record() used to escape as an unhandled rejection and
-    // leave the run promise pending forever — every cron run then died at
-    // maxDuration (FUNCTION_INVOCATION_TIMEOUT) with the memory-freeing trim
-    // leg never reached. A failed cursor write must SETTLE the run, and it
-    // settles as rejected rather than resolved so the pipeline reports
-    // failed.replay/failed.postReplay instead of a clean run — the cursor
-    // stays put and the window re-replays next run, same data semantics as a
-    // socket error, but visible in the cron log.
     const { runSocket } = await import('./jetstream.ts')
     const record = vi.fn(async () => {
       throw new Error("OOM command not allowed when used memory > 'maxmemory'")
@@ -73,9 +57,6 @@ describe('runSocket cursor recording', () => {
   })
 
   it('rejects without recording when an ingest write failed', async () => {
-    // A commit whose store write failed is not covered; recording the cursor
-    // past it would skip it forever (posts have no listRecords backfill).
-    // The run must end like a socket error — cursor untouched — but visibly.
     const { runSocket } = await import('./jetstream.ts')
     const record = vi.fn(async () => {})
     const run = runSocket({

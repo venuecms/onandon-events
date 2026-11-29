@@ -16,7 +16,6 @@ function jsonRes(body: unknown, ok = true, status = 200) {
   return { ok, status, json: async () => body }
 }
 
-// Serve listReposByCollection pages keyed by cursor ('' for the first page).
 function makeRelayFetch(
   pages: Record<string, { repos: Array<{ did: string }>; cursor?: string }>,
 ): { fetchFn: FetchLike; calls: string[] } {
@@ -34,7 +33,6 @@ function makeRelayFetch(
   return { fetchFn, calls }
 }
 
-// The known-repo registry lives in Postgres, so every suite here needs one.
 usePgStore()
 
 describe('listReposByCollection', () => {
@@ -55,10 +53,7 @@ describe('listReposByCollection', () => {
   })
 
   it('stops at maxPages and flags the truncation as failed', async () => {
-    // cursor 'x' serves a page whose cursor is again 'x': an endless walk
-    // that only the page cap can terminate. Exiting via the cap with a live
-    // cursor means repos past it were never enumerated, so the walk must not
-    // read as complete.
+    // cursor 'x' serves a page whose cursor is again 'x': only the page cap ends it.
     const { fetchFn, calls } = makeRelayFetch({
       '': { repos: [{ did: 'did:plc:a' }], cursor: 'x' },
       x: { repos: [{ did: 'did:plc:a' }], cursor: 'x' },
@@ -115,9 +110,6 @@ describe('discoverRepos', () => {
   })
 
   it('sweeps the venue profile collection by default, so a presence-only venue is discovered (VEN-843)', async () => {
-    // A venue that claimed its page while the app was down and has never
-    // published an event is invisible to the event-collection walks; only
-    // the presence collection can surface it for the backfill heal.
     const { fetchFn, calls } = makeRelayFetch({
       '': { repos: [{ did: 'did:plc:presence-only' }] },
     })
@@ -134,9 +126,6 @@ describe('discoverRepos', () => {
   })
 
   it('a failing presence leg does not fail the sweep — the relay may not index the NSID', async () => {
-    // If the presence walk gated the cadence stamp, a relay that rejects the
-    // app-private collection would collapse the discovery interval into
-    // every page view.
     const { fetchFn } = makeRelayFetch({
       '': { repos: [{ did: 'did:plc:a' }] },
     })
@@ -194,8 +183,6 @@ describe('discoverRepos', () => {
         throw new Error('redis down')
       },
     })
-    // The relay walk succeeded, but nothing was stored: this sweep must not
-    // count as successful or the DIDs would be dropped until the relay changes.
     expect(discovered).toBe(1)
     expect(failed).toBe(true)
   })
@@ -235,11 +222,6 @@ describe('discoverReposIfDue', () => {
   })
 
   it('the default stamp write and staleness read use the same store', async () => {
-    // Regression: the stamp was written through the redis-only leg while the
-    // read routed to Postgres, so under a database no run ever saw the
-    // previous run's stamp and every trigger repeated the full relay walk.
-    // Both legs go through setMeta/getMeta now, which is one store (VEN-980)
-    // — this pins the cadence actually holding across runs.
     const { fetchFn, calls } = makeRelayFetch({
       '': { repos: [{ did: 'did:plc:a' }] },
     })
@@ -315,9 +297,6 @@ describe('discoverReposIfDue', () => {
 
 describe('listReposByCollection deadline', () => {
   it('ends the walk as partial once the deadline passes, without fetching', async () => {
-    // Discovery is due on essentially every cron tick; without the deadline a
-    // slow-but-alive relay could burn the whole function budget before the
-    // repo sweep ever consulted its own.
     const calls: string[] = []
     const fetchFn: FetchLike = async (url) => {
       calls.push(url)

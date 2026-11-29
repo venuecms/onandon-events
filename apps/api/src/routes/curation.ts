@@ -138,15 +138,7 @@ export const forYouFilteredRoute = createRoute({
   },
 })
 
-/**
- * None of these may carry `publicCache()`.
- *
- * Every one is built from the viewer's own bookmarks, follows and social
- * graph, so an entry held at the CDN is one viewer's saved events served to
- * another. The policy in cache-policy.ts makes that an error rather than a
- * convention — a route here that reached for it would throw on its first
- * request, not quietly ship.
- */
+/** None of these may carry `publicCache()`: each is built from the viewer's own bookmarks and graph. */
 export function registerCurationRoutes(app: OpenAPIHono<ApiEnv>): void {
   app.openapi(saveRoute, async (c) =>
     c.json(await submitSave(c.var.viewerOrThrow, c.req.valid('json')), 200),

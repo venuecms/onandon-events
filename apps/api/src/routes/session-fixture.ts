@@ -4,10 +4,7 @@ import type { AtprotoSession } from '@onandon/events-core/atproto/session'
 import type { SessionUser } from '@onandon/events-core/auth/app-session'
 import type { SessionReaders } from '../middleware/session.ts'
 
-// A viewer without a redis or a PDS behind it. The routes under test reach the
-// session only through the middleware, so standing in for its two readers is
-// enough to drive the whole surface signed in, signed out, or with the session
-// store down.
+// Stands in for the middleware's two session readers, with no redis or PDS behind them.
 
 export const VIEWER_DID = 'did:plc:viewer'
 
@@ -47,12 +44,7 @@ export function appWith(readers: SessionReaders = signedIn()) {
   return createApp({ session: readers })
 }
 
-/**
- * The cookie is what makes a request cookie-bearing for CSRF, and the Origin
- * is what makes it one this deployment trusts — the service's own, so these
- * cases do not depend on what `WEB_ORIGINS` happens to hold. Without both,
- * every unsafe method here is rejected before it reaches a handler.
- */
+/** Carries a cookie and this service's own Origin, so CSRF passes it whatever `WEB_ORIGINS` holds. */
 export function post(path: string, body: unknown): Request {
   return new Request(`http://api.test${path}`, {
     method: 'POST',

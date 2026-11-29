@@ -1,19 +1,12 @@
 import { intlTag } from '../i18n/locales.ts'
 import type { Locale } from '../i18n/locales.ts'
 
-// How an event's dates are printed, wherever they are printed: apps/web's
-// frames, the RSS feed and the calendar export all read the same clock. The
-// locale is a parameter rather than ambient, which is what lets this sit below
-// the message catalogs — nothing here resolves a key.
-//
 // Web callers render with 'UTC' during SSR and the first client render, then
-// the viewer's zone after mount (useViewerTimeZone), so hydration output
-// matches.
+// the viewer's zone after mount, so hydration output matches.
 
 const formatterCache = new Map<string, Intl.DateTimeFormat>()
 
-// Pinned, not the viewer's locale: dayKey reverses this fixed `dd/mm/yyyy` into
-// ISO, and a Swedish or Slovak shape would split one day into two.
+// Pinned: dayKey reverses this fixed `dd/mm/yyyy` into ISO.
 const KEY_TAG = 'en-GB'
 
 function cachedFormatter(
@@ -22,8 +15,7 @@ function cachedFormatter(
   timeZone: string | undefined,
   cacheKey: string,
 ): Intl.DateTimeFormat {
-  // The locale belongs in the key, or the first language to render a given
-  // shape answers every other language from the cache.
+  // The locale must be in the key, or the first language cached answers for all.
   const key = `${cacheKey}|${locale}|${timeZone ?? 'local'}`
   let fmt = formatterCache.get(key)
   if (!fmt) {
@@ -39,8 +31,7 @@ export function parseDate(iso: string | undefined): Date | null {
   return Number.isNaN(d.getTime()) ? null : d
 }
 
-// `toUpperCase`, not `toLocaleUpperCase`: a tag Intl accepts but
-// `toLocaleUpperCase` does not would throw.
+// `toUpperCase`, not `toLocaleUpperCase`, which throws on some tags Intl accepts.
 export function formatDateLine(
   locale: Locale,
   iso: string | undefined,
@@ -69,8 +60,6 @@ export function formatDateTitle(
   )
 }
 
-// `hour12: false` across every language, because the frames print a 24-hour
-// clock. The locale still sets the separator and the digits.
 function formatTime(locale: Locale, d: Date, timeZone?: string): string {
   return cachedFormatter(
     intlTag(locale),
@@ -80,7 +69,6 @@ function formatTime(locale: Locale, d: Date, timeZone?: string): string {
   ).format(d)
 }
 
-// Delegates to the range formatter so the two cannot diverge.
 export function formatClock(
   locale: Locale,
   iso: string | undefined,
@@ -111,16 +99,12 @@ export function formatTimeRange(
   const startLabel = formatTime(locale, start, timeZone)
   const end = parseDate(endIso)
   if (!end) return startLabel
-  // An end on a later calendar day gets its date spelled out, so multi-day
-  // events don't read as a same-night range.
   if (dayKey(start, timeZone) !== dayKey(end, timeZone)) {
     return `${startLabel} – ${formatShortDate(locale, end, timeZone)} ${formatTime(locale, end, timeZone)}`
   }
   return `${startLabel}–${formatTime(locale, end, timeZone)}`
 }
 
-// An end with no parseable start keeps the bare clock: no start, no range to
-// misread.
 export function formatEndTime(
   locale: Locale,
   startIso: string | undefined,
@@ -136,8 +120,6 @@ export function formatEndTime(
   return formatTime(locale, end, timeZone)
 }
 
-// ISO-style YYYY-MM-DD keys compare lexicographically. Pinned to KEY_TAG: the
-// `split('/')` below only holds for a `dd/mm/yyyy` locale.
 export function dayKey(d: Date, timeZone?: string): string {
   return cachedFormatter(
     KEY_TAG,
@@ -151,16 +133,12 @@ export function dayKey(d: Date, timeZone?: string): string {
     .join('-')
 }
 
-// The year is added only outside `now`'s year: the Saved page keeps events from
-// any year, where a bare "10.9" is ambiguous.
 export function formatAgendaDay(
   locale: Locale,
   d: Date,
   timeZone?: string,
   now?: Date,
 ): string {
-  // The trailing period several languages add ("tis.") is stripped — "tis.
-  // 10.9" reads as three fragments.
   const weekday = cachedFormatter(
     intlTag(locale),
     { weekday: 'short' },
@@ -169,13 +147,10 @@ export function formatAgendaDay(
   )
     .format(d)
     .replace(/\.$/, '')
-  // Read off `dayKey` rather than a second formatter, whose `split('/')` would
-  // depend on the locale's date order.
+  // Read off dayKey: a second formatter's split would depend on locale date order.
   const [year, month, day] = dayKey(d, timeZone).split('-')
-  // Compared through dayKey: on 1 January a UTC-keyed comparison puts half the
-  // world's today in last year.
+  // Compared through dayKey: a UTC-keyed comparison is wrong around 1 January.
   const suffix =
     now && year !== dayKey(now, timeZone).slice(0, 4) ? `.${year.slice(2)}` : ''
-  // Zeros stripped: dayKey pads both parts, and the gutter prints "10.9".
   return `${weekday} ${Number(day)}.${Number(month)}${suffix}`
 }

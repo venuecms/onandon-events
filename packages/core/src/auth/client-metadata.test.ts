@@ -27,8 +27,6 @@ describe('buildClientMetadata', () => {
     expect(metadata.redirect_uris).toEqual([
       'https://events.onandon.cc/oauth/callback',
     ])
-    // The label the viewer's PDS shows them on the consent screen — the one
-    // place the product name leaves the app (VEN-1015).
     expect(metadata.client_name).toBe(BRAND_NAME)
     expect(metadata.token_endpoint_auth_method).toBe('none')
     expect(metadata.dpop_bound_access_tokens).toBe(true)

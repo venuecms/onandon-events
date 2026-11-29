@@ -1,7 +1,4 @@
-// Stays in apps/web while its subjects live in packages/core (VEN-1108): it
-// holds the SQL plottable rule in parity with `isPlottable`, the JS one, and
-// that one belongs to the map layer the front end renders. This is the only
-// package that has both.
+// Lives in apps/web to hold the SQL plottable rule in parity with the map layer's `isPlottable`.
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { makeTestEvent } from '@onandon/events-core/test/event'
@@ -23,10 +20,6 @@ import {
 } from '@onandon/events-core/db/writes'
 import type { DbClient } from '@onandon/events-core/db/schema'
 import type { EventLocation } from '#/lib/events/types'
-
-// What leaves the database for the readers that scan many rows, and what a
-// no-op resync writes back. These are the paths where a database's transfer
-// allowance goes, so the bound itself is what is under test.
 
 const NOW = Date.parse('2026-11-01T00:00:00.000Z')
 const CUTOFF = NOW - 365 * 24 * 60 * 60 * 1000
@@ -50,8 +43,6 @@ function event(rkey: string, startsAt: string, locations: EventLocation[]) {
   })
 }
 
-// A database per suite: the map suite asserts exact counts, so one suite's rows
-// must not reach another.
 function useFreshDb() {
   beforeAll(async () => {
     pg = new PGlite()

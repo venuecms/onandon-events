@@ -1,13 +1,4 @@
-// Postgres write path for the event store (VEN-972 stage 2, sole store since
-// VEN-980). Each function takes the DbClient rather than resolving it, so the
-// PGlite tests drive the identical SQL production runs, and store.ts stays the
-// one place that resolves the connection.
-//
-// What is deliberately absent is the point of the migration: no index
-// bookkeeping. The indexed columns and the generated tsvector maintain
-// themselves, so an upsert is one statement and a delete is one DELETE.
-//
-// Pure module: no pg import, no node-only APIs.
+// Pure module: no pg import, no node-only APIs — callers pass the DbClient.
 
 import { geoCellsOf } from '../events/geo.ts'
 import { parseAtUri } from '../events/parse.ts'
@@ -23,51 +14,28 @@ import type { ExtrasTarget } from '../events/parse.ts'
 import type { RepoState } from '../events/store.ts'
 import type { EventExtras, EventLocation, VenueEvent } from '../events/types.ts'
 
-// The record half of an event's search haystack: exactly the eventTokens set.
-// Emitted as the *token list*, not the raw prose — to_tsvector('simple', …) must
-// yield exactly the tokens tokenize() produces ("Malmö" → "malmo", "don't" →
-// "don t"), or a query tokenized in JS would miss what the column holds.
-//
-// Persisted as the record_text column, so the joined search_text can be
-// recomputed *in SQL* when the sidecar half changes (see joinedSearchSql);
-// without a stored record half, every extras write would have to round-trip the
-// payload and re-tokenize it in JS, racing any concurrent event upsert.
-//
-// RECORD_TEXT_MAX can clip the tail of a very long description, so this is not
-// quite eventTokens.
+// Emitted as the token list, not raw prose, so to_tsvector('simple', …) yields exactly what
+// tokenize() produces. Stored as record_text so search_text can be re-joined in SQL.
 export function eventSearchText(e: VenueEvent): string {
   return capTokens([...eventTokens(e)].join(' '), RECORD_TEXT_MAX)
 }
 
-// Never an empty string, which is the one value the column's migration rules
-// out. A name of nothing but NULs survives cleanStr (NUL is not whitespace) and
-// strips to '' here.
+// Never '': the column's migration rules it out, and an all-NUL name strips to it here.
 function venueNameParam(extras: EventExtras): string | null {
   const name = extras.venueName ? stripNul(extras.venueName).trim() : ''
   return name || null
 }
 
-// The sidecar half of the haystack: the artist names and the venue name, same
-// tokenizer. The venue name belongs here and not on the record half — the
-// calendar record has no field for it, so for every event published through the
-// shared VenueCMS identity a search for the venue would otherwise miss its own
-// events (VEN-1027).
+// The venue name lives on this half: the calendar record has no field for it.
 export function extrasSearchText(extras: EventExtras): string {
-  // Venue name FIRST, for the reason eventTokens puts prose last: the cap clips
-  // the tail, and a sidecar big enough to hit it must not lose the one short
-  // field a reader actually types.
+  // Venue name first: the cap clips the tail, and it is the field readers actually type.
   const names = extras.venueName ? [extras.venueName] : []
   names.push(...artistNames(extras.artists))
   return capTokens([...tokensOf(names)].join(' '), EXTRAS_TEXT_MAX)
 }
 
-// ISO string Postgres can cast, or null — never a throw: record timestamps come
-// off the open network, and one unparseable date must not fail the statement that
-// carries 49 other events. The renderability bounds live with the schema's clock
-// (pgTsMs, db/schema.ts); failing them here matters because a single
-// far-future record would otherwise pass the ingest gate, fail its whole pg chunk
-// deterministically, and wedge that repo's rev on every retry. Such an event
-// reads as undated.
+// Never throws: one bad network date must not fail its whole chunk and wedge the repo's rev.
+// Outside pgTsMs's bounds the event reads as undated.
 function tsOrNull(value: string | undefined): string | null {
   const ms = pgTsMs(value)
   return ms === null ? null : new Date(ms).toISOString()
@@ -77,9 +45,6 @@ function lowerTags(tags: string[]): string[] {
   return [...new Set(tags.map((t) => stripNul(t.toLowerCase())))]
 }
 
-// The location filter's haystack: every locationText field, lowercased in JS the
-// same way the filter value is — one entry per field so a substring cannot
-// straddle a field boundary.
 function locationsText(locations: EventLocation[]): string[] {
   const out = new Set<string>()
   for (const l of locations) {
@@ -88,21 +53,14 @@ function locationsText(locations: EventLocation[]): string[] {
   return [...out]
 }
 
-// Postgres rejects U+0000 outright, in text params and inside jsonb alike, and
-// record strings come off the open network. One hostile NUL must not fail the
-// statement carrying 99 other events — and because the propagating mirror holds
-// revs and cursors back on failure, a *deterministic* statement error would wedge
-// that window or repo on every retry. Stripping is safe: NUL carries no meaning
-// in any field this store reads.
+// Postgres rejects U+0000 in text and jsonb; a deterministic statement error would wedge
+// that repo on every retry, and NUL means nothing in any field this store reads.
 function stripNul(value: string): string {
   return value.includes('\u0000') ? value.replaceAll('\u0000', '') : value
 }
 
-// Applied to each string BEFORE serialization, not as a replaceAll over the
-// serialized form: there, the escape of an actual NUL (\u0000) is a substring of
-// how the literal 7-character text \u0000 serializes, and stripping it would
-// leave a bare backslash that breaks the JSON. Object keys are walked too, since
-// jsonb rejects the NUL escape wherever it appears.
+// Per string before serializing: replaceAll on the JSON would also hit an escaped literal
+// `\u0000` and leave a bare backslash. Keys too, since jsonb rejects the escape anywhere.
 function stripNulDeep(value: unknown): unknown {
   if (typeof value === 'string') return stripNul(value)
   if (Array.isArray(value)) return value.map(stripNulDeep)
@@ -120,11 +78,8 @@ function jsonParam(value: unknown): string {
   return JSON.stringify(stripNulDeep(value))
 }
 
-// The generated `search` column errors past tsvector's 1MiB limit, so the
-// haystack halves are capped well under it. A record big enough to hit this is
-// garbage or hostile; truncating its tail loses search precision on that one
-// event instead of wedging ingest. Cut at a token boundary, so no partial token
-// matches queries its full form would not.
+// Under tsvector's 1MiB limit, which the generated `search` column errors past. Cut at a
+// token boundary so no partial token matches.
 const RECORD_TEXT_MAX = 400_000
 const EXTRAS_TEXT_MAX = 100_000
 
@@ -134,28 +89,15 @@ function capTokens(text: string, max: number): string {
   return text.slice(0, cut > 0 ? cut : max)
 }
 
-// An event paired with the key triple parsed from its URI. The key columns come
-// from this parse and not from the payload's own did/rkey fields, because the
-// dedupe below and the statement's ON CONFLICT target must agree on one identity:
-// a legacy or hand-repaired payload whose fields disagree with its uri would
-// otherwise slip past the dedupe and kill the whole chunk with "ON CONFLICT DO
-// UPDATE command cannot affect row a second time".
+// Keys come from the URI, not the payload's did/rkey, so the dedupe and ON CONFLICT agree on
+// identity; otherwise a chunk dies with "cannot affect row a second time".
 type EventRow = {
   e: VenueEvent
   id: { did: string; collection: string; rkey: string }
 }
 
-// One row of the events table: the column name, the cast its parameter needs in
-// a VALUES list, and where the value comes from. Every per-column artifact of
-// pgUpsertEvents derives from this table, so a new indexed column is one entry
-// here instead of four positional edits that can silently land one slot apart.
-//
-// `cid` is deliberately NOT a column here: the recovered cid is a sidecar that
-// record upserts never touch, written only by pgSetEventCid, while the record's
-// own inline cid travels in the payload. Readers take coalesce(payload->>'cid',
-// cid). Folding both into one upsert-maintained column was wrong both ways —
-// keeping the old value serves a stale inline cid after the record re-publishes
-// without one, taking the new value erases a recovered cid on every re-ingest.
+// `cid` is deliberately not a column here: only pgSetEventCid writes it, and readers take
+// coalesce(payload->>'cid', cid).
 type EventField = {
   column: string
   cast: '' | '::jsonb' | '::timestamptz' | '::text[]'
@@ -228,18 +170,11 @@ const MUTABLE_COLUMNS = EVENT_FIELDS.map((f) => f.column).filter(
 const EVENT_CONFLICT_SET = MUTABLE_COLUMNS.map(
   (column) => `${column} = excluded.${column}`,
 ).join(', ')
-// True when a conflicting row differs from what is stored. A resync re-reads a
-// repo's whole collection whenever anything in the repo changed, so most rows
-// arrive identical, and rewriting those only churns WAL and dead tuples.
 const columnsOf = (table: string) =>
   [...MUTABLE_COLUMNS, 'search_text'].map((c) => `${table}.${c}`).join(', ')
 const EVENT_CHANGED = `(${columnsOf('events')}) is distinct from (${columnsOf('excluded')})`
 
-// The one join rule for search_text, spelled once: record tokens, then the
-// sidecar's tokens when a sidecar row exists. pgUpsertEvents applies it to the
-// incoming VALUES row and again to the committed rows; refreshJoinedSearch
-// re-applies it when the sidecar changes. All pure SQL over record_text, so no
-// writer can tokenize differently.
+// The one join rule for search_text; every writer goes through it so none tokenizes differently.
 function joinedSearchSql(recordText: string, did: string, rkey: string) {
   return `${recordText} || coalesce((
     select ' ' || x.search_text from event_extras x
@@ -247,16 +182,11 @@ function joinedSearchSql(recordText: string, did: string, rkey: string) {
   ), '')`
 }
 
-// Keeps each statement's parameter list far from pg's 65535 cap (17 params per
-// row) while still batching a whole backfill chunk into one round trip.
+// 17 params per row, far under pg's 65535 cap.
 const UPSERT_ROWS = 100
 
-// Rows this writer can actually key: a URI that does not parse as a
-// three-segment at:// reference has no collection for the primary key. Nothing
-// produces one today, so this is skip-and-warn defence — inventing a fallback
-// collection would silently collapse distinct malformed URIs onto one row. The
-// result is deduped on the parsed triple, last write wins, re-applying
-// upsertEvents' dedupe on the exact identity the statement conflicts on.
+// Skips URIs with no collection rather than inventing one, which would collapse distinct
+// malformed URIs onto one row. Deduped on the parsed triple, last write wins.
 function keyedRows(events: VenueEvent[]): EventRow[] {
   const byKey = new Map<string, EventRow>()
   for (const e of events) {
@@ -270,22 +200,9 @@ function keyedRows(events: VenueEvent[]): EventRow[] {
   return [...byKey.values()]
 }
 
-// Upsert a batch of events. Two statements per chunk: the INSERT lands every row
-// with the joined haystack — record tokens plus whatever sidecar its snapshot can
-// see — then a follow-up refresh re-joins the chunk's keys against the
-// *committed* extras table.
-//
-// That closes the concurrent-writer race: jetstream applies an event and its
-// sidecar concurrently, and under READ COMMITTED the INSERT's subquery cannot see
-// an extras row that has not committed yet, while the extras leg's own refresh
-// cannot see this uncommitted event row — both legs "succeed" and the join is
-// lost until the repo next publishes. With both writers refreshing after their
-// own insert commits, whichever commits second always sees the other's row.
-//
-// Guarded on the value actually changing rather than on a sidecar existing: an
-// exists() gate would re-open the race in the delete direction (a concurrently
-// deleted sidecar's tokens would stay in search_text with no row left to trigger
-// a refresh), and the distinct-guard keeps the steady state a read.
+// The follow-up refresh re-joins against *committed* extras: under READ COMMITTED a
+// concurrent sidecar write and this insert can't see each other, so whichever commits second
+// must re-join. Guarded on change, not on a sidecar existing, or a concurrent delete leaks.
 export async function pgUpsertEvents(
   db: DbClient,
   events: VenueEvent[],
@@ -327,12 +244,7 @@ export async function pgUpsertEvents(
   }
 }
 
-// Recompute the joined search_text of every event row at (did, rkey) from its
-// stored record half and the sidecar's committed row — how an extras write
-// reaches the haystacks of events upserted before it arrived. The distinct-guard
-// makes the no-change case a read instead of a tuple rewrite, while still
-// *healing* any drifted row, which is why this runs unconditionally rather than
-// behind a did-the-sidecar-change check that would leave drift in place forever.
+// Runs unconditionally so it also heals drifted rows; the distinct-guard keeps no-change a read.
 async function refreshJoinedSearch(
   db: DbClient,
   target: ExtrasTarget,
@@ -348,9 +260,7 @@ async function refreshJoinedSearch(
   )
 }
 
-// The sidecar row, written whole: a published extras record replaces what the
-// last one said, so every column it owns is in the conflict set. Leaving one out
-// would let a cleared venue name (or lineup) survive forever.
+// Every column is in the conflict set, or a cleared venue name or lineup would survive.
 export async function pgUpsertExtras(
   db: DbClient,
   target: ExtrasTarget,
@@ -390,17 +300,8 @@ export async function pgDeleteExtras(
   await refreshJoinedSearch(db, target)
 }
 
-// The sidecar-ownership guard, spelled once: a (did, rkey) sidecar is reclaimable
-// only while no event row in ANY collection still holds the pair — `survives`
-// narrows which rows count as holders (pgTrimEvents passes its horizon
-// predicate). Correlated to the target alias `x`, so both writers interpolate it
-// unchanged. The extras key has moved once already (VEN-847), and two hand-written
-// copies of this rule drifting apart is how a live twin silently loses its
-// artists, or strands a sidecar forever.
-//
-// The probe reaches events by (did, rkey), which no index serves beyond the PK's
-// did prefix — deliberate: the scan is bounded by one repo's events, too small to
-// earn an index every write maintains.
+// A (did, rkey) sidecar is reclaimable only while no event row in any collection holds the
+// pair. Correlated to the target alias `x`.
 function noSurvivingTwinSql(survives = 'true'): string {
   return `not exists (
     select 1 from events e
@@ -408,19 +309,9 @@ function noSurvivingTwinSql(survives = 'true'): string {
   )`
 }
 
-// Delete one event row; the sidecar goes with it only when no twin in another
-// collection still references the (did, rkey), because a rewrite cannot be counted
-// on to heal a premature drop (the backfill rev-skips a repo that hasn't published
-// since). The key comes from the URI, not from what the DELETE returned: a delete
-// op can arrive for an event this store never held while its sidecar is present,
-// and skipping the reclaim then would strand that sidecar to re-credit a future
-// same-rkey event.
-//
-// Two statements rather than one CTE on purpose: a data-modifying CTE's outer
-// query reads the statement-start snapshot, where the event row still exists, so
-// the not-exists guard would never pass. A crash between the two leaves an orphan
-// sidecar — a normal store state anyway, since sidecars arrive before their
-// events during replay.
+// Reclaims the sidecar by the URI's key, not the DELETE's result: the event may never have
+// been stored while its sidecar was. Two statements, not a CTE, because a CTE's outer query
+// still sees the deleted row.
 export async function pgDeleteEvent(db: DbClient, uri: string): Promise<void> {
   await db.query(`delete from events where uri = $1`, [uri])
   const id = parseAtUri(uri)
@@ -433,28 +324,8 @@ export async function pgDeleteEvent(db: DbClient, uri: string): Promise<void> {
   )
 }
 
-// One DELETE on the ingest horizon. orderTsSql is the same clock the JS ingest
-// gate admits by and every reader's horizonClause filters by, so the horizon
-// enforcers cannot disagree. Idempotent and re-run every sweep with a fresh
-// cutoff, and unbatched safely: the horizon bounds the table to ~a month.
-//
-// The sidecar reclaim is scoped to the rows this DELETE killed rather than
-// being a global orphan sweep, because a sidecar that arrived ahead of its
-// event must survive — the cursor has passed it and the rev-skip means no
-// later walk is guaranteed to re-credit it.
-//
-// One statement, unlike pgDeleteEvent's two: the trim's predicate is total, so
-// "no twin at or after the cutoff" IS "no surviving twin", and that inversion
-// buys atomicity. A separate extras statement dying after the events DELETE
-// committed would strand sidecars until the age sweep below reached them.
-//
-// The second statement is the sidecar horizon: extras carry no dates, so
-// without an age bound the table grows forever. "Older than the horizon AND no
-// event holds the pair" can only describe a sidecar whose event has not
-// existed for a full window, far past the minutes-scale pre-arrival
-// correlation this must spare. The accepted loss is the cross-repo shape — if
-// repo B stays unwalked for a window, A's sidecar goes and B cannot re-create
-// it. Split from the CTE because it is globally idempotent.
+// Reclaims only sidecars of rows this DELETE killed: one that arrived ahead of its event must
+// survive. The second statement ages out sidecars no event has held for a full window.
 export async function pgTrimEvents(
   db: DbClient,
   cutoffMs: number,
@@ -480,10 +351,7 @@ export async function pgTrimEvents(
   )
 }
 
-// Recovered-cid sidecar (see setEventCid): the cid column is written only here,
-// unconditionally, so the latest recovered cid wins. The record's own inline cid
-// lives in the payload and beats this column at read time, so a fill can never
-// shadow what the record currently says. A missing row writes nothing.
+// Written only here, unconditionally; the payload's inline cid still wins at read time.
 export async function pgSetEventCid(
   db: DbClient,
   uri: string,
@@ -509,8 +377,7 @@ export async function pgSetMeta(
   )
 }
 
-// Row existence in repo_state *is* membership of the known-repo set, so
-// registering a repo must not disturb state an earlier sync already recorded.
+// Row existence is membership, so registering must not disturb an earlier sync's state.
 export async function pgAddKnownRepos(
   db: DbClient,
   dids: string[],
@@ -536,10 +403,8 @@ export async function pgMarkRepoSynced(
   )
 }
 
-// Full replace of the resolution/rev columns, never a merge: a state written
-// without `pds` must clear a stale cached endpoint, not keep it. `synced_at_ms`
-// is the one column this writer never owns — it belongs to pgMarkRepoSynced,
-// which the sweep calls on its own cadence.
+// Full replace, so a state without `pds` clears a stale endpoint. `synced_at_ms` belongs to
+// pgMarkRepoSynced.
 export async function pgSetRepoState(
   db: DbClient,
   did: string,

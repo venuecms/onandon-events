@@ -1,20 +1,13 @@
 import { isValidHandle } from '@atproto/syntax'
 import { isDid } from '../url.ts'
 
-/**
- * Normalize what a user typed into the sign-in form to something
- * `OAuthClient.authorize` accepts: a handle or a DID.
- *
- * Returns `null` when the input is neither.
- */
+/** A handle or DID `OAuthClient.authorize` accepts, or `null`. */
 export function normalizeLoginInput(raw: string): string | null {
   const trimmed = raw.trim()
   if (trimmed === '') return null
 
-  // DIDs are case-sensitive after the method prefix — pass through
-  // untouched, but only in the one DID shape the app trusts everywhere
-  // (isDid), so malformed input fails here as 'invalid-handle' instead of
-  // surfacing from authorize() as a generic resolve failure.
+  // DIDs are case-sensitive after the method; malformed ones fail here as
+  // 'invalid-handle' rather than as a generic resolve failure.
   if (trimmed.startsWith('did:')) {
     return isDid(trimmed) ? trimmed : null
   }

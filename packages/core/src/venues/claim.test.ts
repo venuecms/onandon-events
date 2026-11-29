@@ -73,11 +73,6 @@ describe('claimVenue', () => {
   })
 
   it('returns a record the presence reader accepts', async () => {
-    // submitVenueClaim hands this record's parsed form straight back to the
-    // claim form, because fetchVenueProfile is publicly CDN-cached and a
-    // refetch could be answered from the edge with the pre-claim presence
-    // (VEN-862). That read-your-writes only holds if what the writer returns
-    // and what the mirror reader produces are the same presence.
     const session = fakeSession()
     const record = await claimVenue(
       session,
@@ -88,9 +83,6 @@ describe('claimVenue', () => {
       name: 'OHM',
       url: 'https://ohm.berlin',
     })
-    // And a blank claim reads back as no presence at all, which is what makes
-    // the header fall through to the appview identity rather than render an
-    // empty claimed venue.
     expect(
       presenceFromRecord(
         await claimVenue(session, {}, new Date('2026-10-03T12:00:00.000Z')),

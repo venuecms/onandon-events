@@ -25,10 +25,6 @@ describe('the smash mode flag', () => {
     expect(isSmashing()).toBe(false)
   })
 
-  // The overlay covers the account menu but leaves it tabbable, so the row
-  // can still be reached mid-session. Starting again would be a second
-  // SmashStageView: a new screenshot, taken of the overlay now covering the
-  // page, and the holes and glass of the running session thrown away.
   it('is a no-op to start while it is already running', () => {
     const seen = vi.fn()
     startSmashing()
@@ -47,8 +43,6 @@ describe('the smash mode flag', () => {
     expect(seen).toHaveBeenCalledTimes(2)
   })
 
-  // useSyncExternalStore re-reads on every notification, so a setter that
-  // fired for an unchanged state would re-render the overlay for nothing.
   it('says nothing when moved to the state it is already in', () => {
     const seen = vi.fn()
     subscribeSmash(seen)
@@ -63,8 +57,6 @@ describe('the smash mode flag', () => {
     expect(seen).not.toHaveBeenCalled()
   })
 
-  // A listener that unsubscribes (or subscribes) while being notified must
-  // not skip the one next to it in the set.
   it('survives a subscriber that unsubscribes mid-notification', () => {
     const second = vi.fn()
     const off = subscribeSmash(() => off())
@@ -74,9 +66,6 @@ describe('the smash mode flag', () => {
   })
 })
 
-// The one requirement in the issue that is about *absence*: "when you reload,
-// smash mode should be turned off". Module memory gets that for free, and the
-// only way to lose it is for someone to helpfully add persistence later.
 describe('smash mode does not survive a reload', () => {
   it('writes the phase nowhere a new document could read it back', () => {
     const source = readFileSync(new URL('./store.ts', import.meta.url), 'utf8')

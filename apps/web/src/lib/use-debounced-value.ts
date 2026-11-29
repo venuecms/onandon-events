@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'react'
 
-// Trailing-edge debounce: returns the latest value once it has been stable
-// for delayMs.
 export function useDebouncedValue<T>(value: T, delayMs: number): T {
   const [debounced, setDebounced] = useState(value)
   useEffect(() => {

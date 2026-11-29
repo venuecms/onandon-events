@@ -29,9 +29,7 @@ const followPackResultSchema = z
   .object({ followedDids: z.array(z.string()) })
   .meta({ id: 'FollowPackResult' })
 
-// Session-optional, and it declares no refusal at all: core degrades every
-// part of this answer rather than failing it — a session it could not restore
-// reads as signed out — so a signed-out caller gets a 200 saying so.
+// Declares no refusal: core degrades every part, so a signed-out caller gets a 200 saying so.
 export const onboardingViewerRoute = createRoute({
   method: 'get',
   path: '/v1/onboarding/viewer',
@@ -87,14 +85,11 @@ export const followPackRoute = createRoute({
 })
 
 /**
- * The two submits are gated differently on purpose. Preferences are app-side
- * state in our own KV, so the app-session cookie is trust enough; following a
- * pack writes records into the viewer's repo, so it pays for the full session
- * restore like every other repo write.
+ * Preferences live in our KV, so the app-session cookie suffices; following a pack writes to the viewer's
+ * repo and pays for the full session restore.
  */
 export function registerOnboardingRoutes(app: OpenAPIHono<ApiEnv>): void {
-  // The catalog beside it is public and CDN-cached; this is the half that
-  // cannot be, which is why they are two reads and not one payload.
+  // Separate from the public, CDN-cached catalog.
   app.openapi(onboardingViewerRoute, async (c) =>
     c.json(await readOnboardingViewer(c.var.viewerOrThrow, c.req.raw), 200),
   )

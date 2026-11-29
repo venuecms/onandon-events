@@ -53,15 +53,12 @@ import { useTranslate } from '#/lib/i18n/context'
 import { isPlainMessageKey } from '#/lib/i18n/translate'
 import type { Translator } from '#/lib/i18n/translate'
 
-// The API already degrades store failures into this shape; the catch covers
-// the transport, so a network blip degrades the options instead of unmounting
-// the screen and the viewer's in-progress picks.
+// The catch covers the transport, so a network blip degrades the options
+// instead of unmounting the screen and the viewer's picks.
 const TRANSPORT_FAILED: OnboardingPayload = {
   signedIn: false,
   packs: [],
   interestOptions: [],
-  // Step 1 keeps its cities through this: they are curated, so they are in the
-  // bundle rendering the fallback.
   cityOptions: defaultCityOptions(DEFAULT_CITIES.length),
   followedDids: [],
   prefs: null,
@@ -69,38 +66,22 @@ const TRANSPORT_FAILED: OnboardingPayload = {
 }
 
 export const Route = createFileRoute('/welcome')({
-  // Through the shared query entry rather than a direct read: the discovery
-  // rail is built from this same payload and the two are a hover apart, so two
-  // paths to it ran the 1000-event scan twice. The rejection is
-  // swallowed here and re-derived in the component, since this is awaited and
-  // must not reject a route with no errorComponent.
+  // Through the shared entry the discovery rail also reads. The rejection is
+  // swallowed because this route has no errorComponent.
   loader: async ({ context }) => {
     const user = await context.userPromise
     await context.queryClient
       .fetchQuery(discoveryQuery(user?.did ?? null))
       .catch(() => {})
   },
-  // The feed's nudge links here, so with the router's default preloadStaleTime
-  // of 0 every hover over "Get started" would re-run the loader.
+  // The feed links here; a preloadStaleTime of 0 would reload per hover.
   staleTime: 60_000,
   preloadStaleTime: 60_000,
   component: Welcome,
-  // The await stays: this payload is public, small and slow-churning, and the
-  // route reuses the preloaded match. The skeleton is for the taps that skip
-  // the hover.
   pendingComponent: WelcomePending,
 })
 
-/**
- * A pack's title or description, which travel as catalog keys.
- *
- * The keys are the curated ones in @onandon/events-core/onboarding/packs and
- * coverage.test.ts proves this app's catalog carries every one — but they
- * arrive as data, over HTTP and through two caches, so a payload written by
- * the deployment before a rename can name a key this build no longer has. Such
- * a key renders as itself, which is a bug report on the page rather than a
- * blank card.
- */
+/** A stale payload can name a key this build lacks; it renders as itself. */
 function packText(t: Translator, key: string): string {
   return isPlainMessageKey(key) ? t(key) : key
 }
@@ -109,9 +90,7 @@ function WelcomePending() {
   return <PanelSkeleton label="skeleton.onboarding" width="max-w-2xl" />
 }
 
-// Split out so the body below keeps its hooks unconditional: the entry is warm
-// by the time this renders, so `pending` is reachable only when that read
-// failed.
+// Split out so the body's hooks stay unconditional.
 function Welcome() {
   const viewerDid = useLoaderData({ from: rootRouteId })?.did ?? null
   const { data, isPending } = useQuery(discoveryQuery(viewerDid))
@@ -126,33 +105,20 @@ function WelcomeBody({
   viewerDid,
 }: {
   payload: OnboardingPayload
-  // Keys the cached onboarding entry this page was loaded through, so a
-  // confirmed pack follow is written back into the right one — and says
-  // whether anyone is signed in, which is what `signedIn` below reads.
   viewerDid: string | null
 }) {
   const t = useTranslate()
   const navigate = useNavigate()
   const router = useRouter()
 
-  // The session this document was rendered for, rather than the payload's own
-  // answer. Its viewer half degrades to not-signed-in when that one read fails
-  // — the catalog beside it is a separate request — and this screen's whole
-  // purpose turns on the answer: read as signed out, a signed-in viewer gets
-  // the sign-in prompt, unfollowable packs, and their picks written to this
-  // browser instead of their account, silently. A write attempted on a session
-  // that has since expired fails and says so, which is the better of the two
-  // wrong answers.
+  // The session this document was rendered for, not the payload's: its viewer
+  // half degrades to signed-out, which would silently write picks to the browser.
   const signedIn = viewerDid !== null
 
-  // Held locally until "Show me events" applies them.
   const [region, setRegion] = useState<SavedRegion | null>(null)
-  // Packs overlap, and followVenues is scan-then-create: two followed
-  // concurrently could both miss the overlap mid-flight and write duplicate
-  // records.
+  // Packs overlap and followVenues is scan-then-create, so concurrent follows
+  // could write duplicate records.
   const [followingPack, setFollowingPack] = useState<string | null>(null)
-  // The explainer in front of the browser's permission prompt, the same one the
-  // header control shows. Local state: this step's grant lands in `region`.
   const [consentOpen, setConsentOpen] = useState(false)
   const { locateMe, locating, geoError, cancelLocate } = useLocateMe(
     (coords) => {
@@ -161,29 +127,21 @@ function WelcomeBody({
     },
   )
 
-  // Every press, as in the header: a viewer who denied the permission cannot
-  // make the browser ask again, and the dialog is where the retry lives.
+  // Every press: a viewer who denied the permission can only retry from the dialog.
   function askForLocation() {
-    // Counts as asked for the header control too: it is the same explainer.
     markLocationPromptSeen()
     cancelLocate()
     setConsentOpen(true)
   }
 
-  // Saved picks load after mount so SSR and the first client render agree.
-  // localStorage wins over account prefs — it is this device's latest state —
-  // and the account copy fills in whenever the device holds nothing. Seeded
-  // exactly once per mount ([] deps): the degraded banner's "Try again" re-runs
-  // the loader, and a mid-edit re-seed would wipe in-progress picks.
+  // Loaded after mount so SSR and hydration agree; localStorage wins over account
+  // prefs. Seeded once per mount, or "Try again" would wipe in-progress picks.
   const [picksLoaded, setPicksLoaded] = useState(false)
-  // The value the seed effect installed, by identity: the write-back effect
-  // must tell a viewer's region *change* apart from its own seed, or a mere
-  // visit to /welcome would overwrite a location the header control picked.
+  // By identity, so the write-back can tell a region change from its own seed and
+  // a visit alone doesn't overwrite the header's location.
   const seededRegion = useRef<SavedRegion | null>(null)
   useEffect(() => {
-    // Interests lost their picker here, but picks made before that still drive
-    // the feed's quick filters, so the account copy is mirrored onto a fresh
-    // device once. Beyond this line the screen neither shows nor changes them.
+    // Mirrored onto a fresh device once; this screen no longer shows interests.
     const accountInterests = payload.prefs?.interests ?? []
     if (readInterests().length === 0 && accountInterests.length > 0) {
       saveInterests(accountInterests)
@@ -197,21 +155,14 @@ function WelcomeBody({
     if (!picksLoaded) return
     saveRegion(region)
     if (region === seededRegion.current) return
-    // Advance the baseline past the value just mirrored: without this a null
-    // seed makes a later Clear compare equal to the seed and skip the clear
-    // below.
+    // Advance the baseline, or a later Clear after a null seed is skipped.
     seededRegion.current = region
-    // An explicit region pick is also the persisted location selection: a
-    // viewer who tells onboarding where they are must find the feed there next
-    // visit. Removing the chip clears it back to "never chose", not Anywhere.
+    // Removing the chip clears to "never chose", not Anywhere.
     if (region === null) clearLocationSelection()
     else saveLocationSelection(locationSelectionOfRegion(region))
   }, [region, picksLoaded])
 
-  // The restored region leads the city buttons when the curated list doesn't
-  // name it: a selection the viewer cannot see can neither be recognized nor
-  // removed. Identity is cityKey, so "Malmo" does not render beside curated
-  // "Malmö".
+  // A restored region the curated list doesn't name leads the buttons, matched by cityKey.
   const cityButtons = useMemo(() => {
     const options = payload.cityOptions
     if (!region?.city) return options
@@ -223,9 +174,7 @@ function WelcomeBody({
     ]
   }, [payload.cityOptions, region])
 
-  // Follows confirmed this visit merge into the loader's list locally — a
-  // re-fetch per follow would cost another store scan and, on a blip, swap the
-  // screen for the degraded shell mid-flow.
+  // Merged locally: a refetch per follow costs a store scan.
   const [justFollowed, setJustFollowed] = useState<string[]>([])
   const followed = useMemo(
     () => new Set([...payload.followedDids, ...justFollowed]),
@@ -238,25 +187,15 @@ function WelcomeBody({
     setRegion(geoFilterPatch(option.lat, option.lng, option.value))
   }
 
-  // Signed in, the picks are saved to the account and the destination is For
-  // You; signed out it is All Events, with the region in the location store
-  // rather than in the URL it lands on.
   function finish() {
     markOnboarded()
-    // The region this screen promised, committed to the store it is read from.
-    // The save effect above writes it only when it *differs from the seed*, so
-    // this is the commit and does not ask what changed.
+    // The save effect only writes a region that differs from its seed, so commit here.
     if (region !== null) {
       saveLocationSelection(locationSelectionOfRegion(region))
     }
-    // The device's saved interests — this screen can no longer produce them,
-    // only carry them.
     const interests = readInterests()
     if (signedIn) {
-      // Fire and forget: the save must not be able to trap the viewer here. An
-      // empty device submits interests as null — "no opinion", which the server
-      // answers by keeping the account copy — never as [], which is an explicit
-      // clear.
+      // Fire and forget. Empty interests go as null ("no opinion"), never [] (a clear).
       if (region !== null || interests.length > 0) {
         void submitDiscoveryPrefs({
           region,
@@ -266,17 +205,13 @@ function WelcomeBody({
       void navigate({ to: '/' })
       return
     }
-    // The feed filters by one tag at a time; a previously saved first tag makes
-    // "filters applied" visible immediately.
     void navigate({
       to: '/events',
       search: picksSearch(interests.at(0)),
     })
   }
 
-  // Hoisted out of the JSX: the city is an uncapped record value, and
-  // layout-overflow.test.ts registers this site by the source text of the
-  // expression that renders it, so it needs one stable name.
+  // Hoisted: layout-overflow.test.ts registers this site by its expression's source text.
   const startingAround = t('welcome.startingAround', {
     city: region?.city ?? t('welcome.yourLocation'),
   })
@@ -290,9 +225,6 @@ function WelcomeBody({
         <p className="text-sm text-muted-foreground">{t('welcome.subtitle')}</p>
       </section>
 
-      {/* A degraded payload empties the packs but the steps stay usable:
-          geolocation needs no store, and the city buttons are curated into the
-          bundle. */}
       {payload.degraded ? (
         <div className="flex items-center justify-between gap-4 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
           <p>{t('welcome.degraded')}</p>
@@ -302,9 +234,6 @@ function WelcomeBody({
         </div>
       ) : null}
 
-      {/* Signing in first is what lets the rest of the flow stick: picks are
-          saved to the account instead of this browser, and starter packs become
-          followable. */}
       {!signedIn ? (
         <section className="flex items-center gap-3 rounded-2xl border border-border/60 bg-card p-4">
           <AtSignIcon
@@ -332,9 +261,7 @@ function WelcomeBody({
           hint={t('welcome.stepLocationHint')}
         />
         <div className="flex flex-wrap items-center gap-2">
-          {/* Through the explainer, not straight to the browser. This step is
-              excluded from the header control's arrival modal because it asks
-              for a region itself. */}
+          {/* Through the explainer, not straight to the browser's prompt. */}
           <Button
             variant={region && !region.city ? 'default' : 'outline'}
             onClick={askForLocation}
@@ -355,11 +282,8 @@ function WelcomeBody({
                   ? 'default'
                   : 'outline'
               }
-              // A locality comes off a record verbatim, with no cap. The button
-              // base is `shrink-0 whitespace-nowrap`, so it has to be allowed
-              // to break *and* to shrink, or a long name runs past <main>,
-              // which clips. `h-auto min-h-9` for the same reason: the
-              // variant's fixed height does not grow with the extra lines.
+              // Uncapped record value: it must be able to break, shrink and grow in height,
+              // or it runs past <main>, which clips.
               className="whitespace-normal shrink wrap-anywhere h-auto min-h-9"
               onClick={() => pickCity(option)}
             >
@@ -367,9 +291,6 @@ function WelcomeBody({
             </Button>
           ))}
         </div>
-        {/* No inline error here any more: a denial is reported inside the
-            explainer, which is also the only place that can offer the retry. */}
-        {/* The twin of the geo chip on the listing — same uncapped city. */}
         {region ? (
           <p className="text-sm wrap-anywhere text-muted-foreground">
             {startingAround}{' '}
@@ -434,7 +355,6 @@ function WelcomeBody({
               }
               onFollowed={(dids) => {
                 setJustFollowed((prev) => [...prev, ...dids])
-                // Following a pack is the strongest "I've onboarded" signal there is.
                 markOnboarded()
               }}
             />
@@ -478,8 +398,7 @@ type FollowState =
   | { k: 'idle' }
   | { k: 'pending' }
   | { k: 'error' }
-  // `dropped`: displayed venues the server skipped as no longer known — the
-  // card reports them instead of claiming the whole pack was followed.
+  // Venues the server skipped as no longer known.
   | { k: 'done'; dropped: number }
 
 function StarterPackCard({
@@ -492,22 +411,17 @@ function StarterPackCard({
   onFollowed,
 }: {
   pack: StarterPack
-  // Which cached onboarding entry the confirmed follow has to land in.
   viewerDid: string | null
   signedIn: boolean
   followed: Set<string>
-  // Another pack's follow is in flight; see the comment at followingPack.
   locked: boolean
   onPendingChange: (pending: boolean) => void
-  // Reports the DIDs the server confirmed, so overlapping packs flip to
-  // Following without re-fetching the payload.
   onFollowed: (dids: string[]) => void
 }) {
   const t = useTranslate()
   const queryClient = useQueryClient()
-  // "done" is additionally derived from the shared followed-set, so an
-  // overlapping pack's follow can flip this card to Following without it being
-  // clicked.
+  // "done" is also derived from the shared followed-set, so an overlapping pack
+  // can flip this card to Following.
   const [state, setState] = useState<FollowState>({ k: 'idle' })
   const allFollowed = pack.venues.every((v) => followed.has(v.did))
   const done = state.k === 'done' || allFollowed
@@ -517,9 +431,7 @@ function StarterPackCard({
     setState({ k: 'pending' })
     onPendingChange(true)
     try {
-      // The DIDs the card displays are the DIDs that get followed — the server
-      // verifies each against the index rather than re-resolving the pack,
-      // whose membership may have shifted since this card rendered.
+      // The server verifies these DIDs itself rather than re-resolving the pack.
       const res = await submitFollowPack({
         dids: pack.venues.map((v) => v.did),
       })
@@ -528,17 +440,10 @@ function StarterPackCard({
         dropped: pack.venues.length - res.followedDids.length,
       })
       onFollowed(res.followedDids)
-      // Into the shared onboarding entry too: this screen and the discovery
-      // rail read the same one, so without this both would go on offering a
-      // followed pack.
+      // The discovery rail reads the same entry.
       patchFollowedVenues(queryClient, viewerDid, res.followedDids, true)
-      // Finishing onboarding lands straight on For You, so the entry a viewer
-      // who had already opened that tab is holding has to be marked for the
-      // read-through.
       invalidateCuratedFeeds(queryClient)
-      // The confirmed count, not the card's: the server drops DIDs it can't
-      // verify, so `pack.venues.length` would overstate it. `slug` rather than
-      // `title` — a stable id, where the titles are editorial copy.
+      // The server's confirmed count: it drops DIDs it can't verify.
       track('starter pack followed', {
         pack: pack.slug,
         venues: res.followedDids.length,

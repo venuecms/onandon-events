@@ -1,13 +1,5 @@
-// Swedish (VEN-1096). Typed against `LocaleCatalog`, so this file cannot be
-// missing a key English has, cannot invent one it doesn't, and cannot answer a
-// count-varying message with a single string.
-//
-// "Venue" is rendered "arrangör" throughout rather than the literal "lokal" or
-// the music-only "spelställe": what the app calls a venue is the account that
-// publishes the events, which is an organizer more often than it is a room.
-// Swedish `evenemang` is invariant in the plural, so several entries below
-// repeat the same wording for `one` and `other` — that is the correct
-// translation, not a placeholder.
+// "Venue" is "arrangör" (the publishing account, not a room). `evenemang` is
+// invariant in the plural, so identical `one`/`other` forms are correct.
 import type { LocaleCatalog } from './catalog'
 
 export const sv = {

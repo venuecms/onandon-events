@@ -12,11 +12,6 @@ import type { Locale } from '#/lib/i18n/locales'
 import type { PlainMessageKey } from '#/lib/i18n/messages'
 import type { CardEvent, EventLocation } from '#/lib/events/types'
 
-// What survives here is everything that resolves a message key. The formatting
-// the RSS feed and the calendar export share with these frames moved to
-// @onandon/events-core/display — the locale is a parameter there, which is what lets it
-// sit below the catalogs — and is re-exported from its old path so the ~25
-// modules reading this one keep their import.
 export {
   dayKey,
   formatAgendaDay,
@@ -41,8 +36,6 @@ const TIME_AGO_STEPS: Array<{ ms: number; key: TimeAgoKey }> = [
   { ms: 365 * DAY_AGO_MS, key: 'timeAgo.year' },
 ]
 
-// Narrowed to the count-varying keys, so a step pointing at a message that
-// takes no `{count}` is a type error rather than a dropped number.
 type TimeAgoKey =
   | 'timeAgo.min'
   | 'timeAgo.hour'
@@ -87,8 +80,7 @@ export function whenSections(
   timeZone?: string,
 ): WhenSection[] {
   const groups = groupByWhen(events, now, timeZone)
-  // Annotated rather than inferred, or the array literal widens `titleKey` to
-  // `string`.
+  // Annotated, or the literal widens `titleKey` to `string`.
   const sections: WhenSection[] = [
     { titleKey: 'when.today', items: groups.today },
     { titleKey: 'when.thisWeek', items: groups.thisWeek },
@@ -98,8 +90,6 @@ export function whenSections(
   return sections.filter((s) => s.items.length > 0)
 }
 
-// The one section holding the past. Both sides of the landing feed's split ask
-// this rather than re-spelling the key.
 export function isPastSection(section: WhenSection): boolean {
   return section.titleKey === 'when.earlier'
 }
@@ -113,17 +103,11 @@ export function upcomingEvents(
   return [...groups.today, ...groups.thisWeek, ...groups.later]
 }
 
-// The undated group's empty string cannot collide with a real day key.
 export type AgendaDay = { key: string; label: string; items: CardEvent[] }
 
-// A key rather than a string, because display.test.ts and the agenda component
-// both name this bucket.
 export const AGENDA_UNDATED_KEY = 'when.dateTbc' as const
 
-/**
- * Grouped by key rather than by run, so a list that revisits a day folds back
- * into the first group instead of printing the same date twice. Undated last.
- */
+/** Grouped by key, not by run, so a revisited day folds back into its first group. */
 export function agendaDays(
   locale: Locale,
   events: CardEvent[],
@@ -160,12 +144,7 @@ export function agendaDays(
   return days
 }
 
-/**
- * The same events a grouped grid would draw, as agenda days — the adapter for a
- * feed that offers both shapes. Flattened rather than re-bucketed, because the
- * sections already carry the order the list wants, and a day straddling two of
- * them (Today and This week meet at midnight) folds back into one gutter.
- */
+/** Flattened rather than re-bucketed, so a day straddling two sections folds into one. */
 export function agendaFromSections(
   locale: Locale,
   sections: WhenSection[],
@@ -180,8 +159,7 @@ export function agendaFromSections(
   )
 }
 
-// Day keys rather than millisecond arithmetic, so a DST transition cannot shift
-// an event across a section boundary. The past runs most recent first.
+// Day keys, not millisecond arithmetic, so DST can't shift an event across sections.
 export function groupByWhen(
   events: CardEvent[],
   now: Date,
@@ -205,7 +183,6 @@ export function groupByWhen(
     else if (key <= weekLimitKey) groups.thisWeek.push(event)
     else groups.later.push(event)
   }
-  // Every event here parsed above, so the fallback is only for the type.
   const startMs = (event: CardEvent) =>
     parseDate(event.startsAt)?.getTime() ?? 0
   groups.past.sort((a, b) => startMs(b) - startMs(a))
@@ -231,8 +208,7 @@ export function eventStatusNote(
   return key === undefined ? note : translate(locale, key)
 }
 
-// The inks come in pairs, a saturated one and a greyed "alt" of the same hue —
-// keep both. Full literal class strings so the Tailwind scanner finds them.
+// Full literal class strings so the Tailwind scanner finds them.
 export const TAG_CHIP_CLASSES: readonly string[] = [
   'bg-[#064bac] text-[#dbe6ff]',
   'bg-[#002861] text-[#cfe0ff]',
@@ -249,8 +225,6 @@ export const TAG_CHIP_CLASSES: readonly string[] = [
   'bg-[#65461b] text-[#f4e1c7]',
 ]
 
-// The chip inks again rather than a second palette, so an accent stays readable
-// as coloured text on light paper — and the reverse in dark mode.
 export const VENUE_ACCENT_CLASSES: readonly string[] = [
   'text-[#064bac] dark:text-[#7fb0f5]',
   'text-[#8506ac] dark:text-[#cf8df0]',
@@ -260,14 +234,11 @@ export const VENUE_ACCENT_CLASSES: readonly string[] = [
   'text-[#613800] dark:text-[#d9a866]',
 ]
 
-// Shared so the wrap cannot drop out of one copy: an unbreakable tag is also
-// the flex item's minimum width.
+// An unbreakable tag sets the flex item's minimum width.
 export const TAG_CHIP_LG_CLASS =
   'rounded-chip px-3 py-1 text-sm font-normal wrap-anywhere'
 
-// `wrap-anywhere`, not `break-words`: only `overflow-wrap: anywhere` also
-// shrinks min-content, so a long URL wraps inside the row instead of widening
-// it.
+// `wrap-anywhere`, not `break-words`: only it shrinks min-content.
 export const EXTERNAL_LINK_CLASS =
   'inline-flex items-center gap-2 wrap-anywhere text-sm text-foreground/85 underline decoration-foreground/30 underline-offset-4 transition hover:text-foreground'
 
@@ -277,8 +248,6 @@ export const EXTERNAL_LINK_GLYPH_CLASS = 'size-4 shrink-0'
 // their fixed red whatever ink the viewer chose.
 export const EXTERNAL_LINK_ICON_CLASS = `${EXTERNAL_LINK_GLYPH_CLASS} text-highlight`
 
-// A site link prints its bare domain where a ticket link prints its raw URL.
-// Only the text is folded — the href keeps the full URL.
 export function siteLabel(url: string): string {
   try {
     return bareHost(new URL(url).hostname)
@@ -287,12 +256,9 @@ export function siteLabel(url: string): string {
   }
 }
 
-// A name that is also a link beside names that are not, so the underline rests
-// rather than waiting for a hover a touch screen never sends.
 export const NAME_LINK_CLASS =
   'wrap-anywhere underline decoration-foreground/30 underline-offset-4 transition hover:decoration-foreground'
 
-// The quieter link register: muted, underline kept for hover, no icon gap.
 export const MUTED_LINK_CLASS =
   'text-sm text-muted-foreground underline-offset-4 transition hover:text-foreground hover:underline'
 
@@ -309,8 +275,7 @@ function pick(classes: readonly string[], value: string): string {
   return classes[hashString(key) % classes.length]
 }
 
-// Plain white for now. TAG_CHIP_CLASSES stays so the coloured chips can come
-// back by returning `pick(TAG_CHIP_CLASSES, tag)` here.
+// Plain white for now; return `pick(TAG_CHIP_CLASSES, tag)` to bring colour back.
 export function tagChipClass(_tag: string): string {
   return 'bg-surface text-foreground inset-ring inset-ring-border'
 }
@@ -341,16 +306,10 @@ export type EventCover = {
   height?: number
 }
 
-// The flattest cover worth capping a description to, as height ÷ width. The
-// cover column is ~670px from lg up, so 2:1 is ~334px of prose against the
-// fixed cap's ~512; everything a camera produces clears it (16:9 is 0.56).
+// Height ÷ width.
 const FLATTEST_CAPPING_COVER = 1 / 2
 
-/**
- * Only a cover that declares its dimensions can carry the cap: it has to
- * reserve the row height before its bytes arrive. A refusal falls through to
- * the fixed cap.
- */
+/** Only a cover with declared dimensions can reserve its row height before loading. */
 export function coverCanCap(cover: EventCover | undefined): boolean {
   if (!cover?.width || !cover.height) return false
   return cover.height / cover.width >= FLATTEST_CAPPING_COVER
@@ -358,10 +317,7 @@ export function coverCanCap(cover: EventCover | undefined): boolean {
 
 export type LoadedCoverSize = { index: number; width: number; height: number }
 
-/**
- * Null when it adds nothing — `naturalWidth` is 0 on an image that failed to
- * decode.
- */
+/** `naturalWidth` is 0 on an image that failed to decode. */
 export function coverSizeOnLoad({
   cover,
   index,
@@ -399,11 +355,7 @@ export function coverWithLoadedSize(
 
 export type DescriptionClip = 'none' | 'cover' | 'height'
 
-/**
- * Only "no cover at all" is permanent: pass `cover` through coverWithLoadedSize
- * and a missing size lasts the length of the load. Deliberately never releases
- * `fits`.
- */
+/** Deliberately never releases `fits`. */
 export function descriptionClip({
   hasDescription,
   cover,
@@ -419,27 +371,18 @@ export function descriptionClip({
   return coverCanCap(cover) ? 'cover' : 'height'
 }
 
-/**
- * Null where no clip is in effect: every class applying the cap is
- * `lg:`-prefixed, so below that breakpoint equal scroll and client heights mean
- * "no clip".
- */
+/** Every class applying the cap is `lg:`-prefixed, so below that there is no clip. */
 export function clipVerdict(box: {
   overflowY: string
   scrollHeight: number
   clientHeight: number
 }): boolean | null {
   if (box.overflowY !== 'hidden') return null
-  // A pixel of slack: a fractional line height rounds the scroll height up past
-  // the client height in a box that is hiding nothing.
+  // A fractional line height can round scrollHeight up past clientHeight.
   return box.scrollHeight > box.clientHeight + 1
 }
 
-/**
- * "It fits" waits for the real face: a webfont swapping in can only make the
- * prose taller, with nothing left observing it. "It overflows" is safe to
- * report early.
- */
+/** "It fits" waits for the real font, which can only make prose taller. */
 export function clipVerdictIsFinal(
   verdict: boolean,
   fontsReady: boolean,
@@ -447,35 +390,26 @@ export function clipVerdictIsFinal(
   return verdict || fontsReady
 }
 
-/**
- * `overflow: hidden` takes the scrollbar away but not the scrollport:
- * find-in-page can scroll a clipped box with no way for the reader to scroll
- * back.
- */
+/** Find-in-page can scroll an `overflow: hidden` box with no way back. */
 export function recoverClippedScroll(box: { scrollTop: number }): boolean {
   if (box.scrollTop === 0) return false
   box.scrollTop = 0
   return true
 }
 
-// venuecms serves these site-relative media paths at www.venuecms.com/media/.
-// The charset admits no '%', '..' or empty segment, so nothing escapes the
-// prefix.
+// The charset admits no '%', '..' or empty segment, so nothing escapes the prefix.
 const VENUECMS_MEDIA_PATH =
   /^sites\/[A-Za-z0-9_-]+\/media(?:\/(?!\.+(?:\/|$))[A-Za-z0-9._-]+)+$/
 
 function artistImageUrl(image: string | undefined): string | undefined {
-  // Those responses will not paint cross-origin; mediaHref swaps them for the
-  // API's proxy of the same path.
+  // These won't paint cross-origin; mediaHref swaps in the API's proxy.
   const direct = safeHref(image)
   if (direct) return mediaHref(direct)
   if (!image || !VENUECMS_MEDIA_PATH.test(image)) return undefined
   return `https://www.venuecms.com/media/${image}`
 }
 
-// Each candidate carries its own metadata, so alt and dimensions cannot
-// describe a different image than the one rendered. Callers step down on load
-// errors.
+// Each candidate carries its own alt and dimensions; callers step down on load errors.
 export function eventCoverCandidates(
   event: CardEvent,
   variant: ImageVariant,
@@ -497,16 +431,9 @@ export function eventCoverCandidates(
   return covers
 }
 
-// In packages/core because the map projection names a pin with it, and that
-// projection answers an API request as well as a render.
 export { locationLabel }
 
-/**
- * One venue's entry in a whole list's claim map, as venueLine's `claimedName`.
- * A plain `get` would answer `undefined` for a claim made under no name as well
- * as for a publisher the map has never heard of, which is the one distinction
- * the map is keeping.
- */
+/** Distinguishes a claim made under no name from a publisher the map doesn't know. */
 export function claimedNameFor(
   claimedNames: ReadonlyMap<string, string | null> | undefined,
   did: string,
@@ -514,16 +441,14 @@ export function claimedNameFor(
   return claimedNames?.has(did) ? (claimedNames.get(did) ?? null) : undefined
 }
 
-// This string is exactly what a map link sends as its `?q=`, so the text read
-// and the place opened cannot drift apart.
+// Exactly what a map link sends as `?q=`.
 export function addressText(l: EventLocation): string {
   return [l.name, l.street, l.locality, l.region, l.postalCode, l.country]
     .filter((v): v is string => Boolean(v))
     .join(', ')
 }
 
-// Trimmed before the emptiness checks, unlike addressText: a whitespace-only
-// field prints as a visibly blank row here.
+// Trimmed first, unlike addressText: a whitespace-only field would print a blank row.
 export function addressRows(l: EventLocation): string[] {
   const part = (v: string | undefined) => v?.trim() ?? ''
   const join = (vals: string[], sep: string) =>

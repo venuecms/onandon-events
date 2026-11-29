@@ -105,7 +105,6 @@ describe('buildCalendar', () => {
     expect(ics.endsWith('END:VCALENDAR\r\n')).toBe(true)
     expect(ics).toContain('VERSION:2.0\r\n')
     expect(ics).toContain('METHOD:PUBLISH\r\n')
-    // No bare LF anywhere: every \n is part of a \r\n pair.
     expect(ics.replace(/\r\n/g, '')).not.toContain('\n')
   })
 
@@ -243,8 +242,6 @@ describe('buildCalendar', () => {
   })
 
   it('carries a facet url into the description a calendar shows', () => {
-    // The label alone is useless in a calendar entry: there is nothing there
-    // to click, so the url has to be written out next to it (VEN-1004).
     const ics = buildCalendar(
       [
         makeEvent({
@@ -260,7 +257,6 @@ describe('buildCalendar', () => {
   })
 
   it('omits DESCRIPTION when a description flattens to nothing', () => {
-    // A description of only a divider has no prose to carry.
     const ics = buildCalendar([makeEvent({ description: '---' })], OPTS)
     expect(ics).not.toContain('DESCRIPTION')
   })
@@ -271,7 +267,6 @@ describe('buildCalendar', () => {
     for (const line of ics.split('\r\n')) {
       expect(encoder.encode(line).length).toBeLessThanOrEqual(75)
     }
-    // Unfolding (CRLF + space removal) restores the full summary.
     expect(ics.replace(/\r\n /g, '')).toContain(`SUMMARY:${'x'.repeat(200)}`)
   })
 
@@ -286,8 +281,6 @@ describe('buildCalendar', () => {
 
   it('names the calendar for the saved view', () => {
     const ics = buildCalendar([], OPTS)
-    // Escaped, like every other TEXT property: a no-op for today's name,
-    // but it states which side of the escaper the shared constant sits on.
     expect(ics).toContain(`X-WR-CALNAME:${icsEscape(BRAND_NAME)} — saved\r\n`)
     expect(ics).toContain(
       `PRODID:-//${icsEscape(BRAND_NAME)}//saved events//EN\r\n`,
@@ -295,10 +288,6 @@ describe('buildCalendar', () => {
   })
 
   it('scopes the UID to a fixed host, not to the serving origin', () => {
-    // A UID is the key the viewer's calendar program files the event under, so
-    // re-keying it turns the next export of a show they already saved into a
-    // duplicate rather than an update. Every UID line, so a host derived from
-    // `OPTS.origin` fails here in whatever shape it arrives.
     const ics = buildCalendar([makeEvent({})], OPTS)
     const uids = ics.split('\r\n').filter((line) => line.startsWith('UID:'))
     expect(uids).toEqual(['UID:did:plc:abc.rkey1@atoll.events'])
@@ -310,8 +299,6 @@ describe('calendarCacheControl', () => {
     expect(calendarCacheControl(3, 3)).toBe('public, max-age=300, s-maxage=300')
   })
 
-  // Pinning a calendar built from a store that had not warmed up would drop
-  // every event from a subscriber's app for the whole window.
   it('refuses to pin a calendar whose bookmarks all resolved to nothing', () => {
     expect(calendarCacheControl(3, 0)).toBe('no-store')
   })

@@ -10,13 +10,8 @@ export const METADATA_PATH = '/oauth/client-metadata.json'
 const DEV_ORIGIN = 'http://127.0.0.1:3000'
 
 /**
- * Client metadata for the atproto OAuth flow.
- *
- * With a public `appUrl` (https) this is a discoverable client whose
- * `client_id` is the served metadata URL. Without one — or with any
- * non-https url, since authorization servers reject http discoverable
- * clients — it falls back to the spec's loopback client, which PDSes
- * accept without a publicly reachable metadata document.
+ * Discoverable client for an https `appUrl`; otherwise the loopback client,
+ * since authorization servers reject http discoverable clients.
  */
 export function buildClientMetadata(
   appUrl: string | undefined,
@@ -31,9 +26,7 @@ export function buildClientMetadata(
   const origin = new URL(appUrl).origin
   return {
     client_id: `${origin}${METADATA_PATH}`,
-    // What the viewer's PDS calls us on its consent screen. The client_id
-    // above is the identity; this is only the label beside it, so renaming it
-    // renames nothing an authorization server has on file.
+    // Only a label: renaming it changes nothing an authorization server has on file.
     client_name: BRAND_NAME,
     client_uri: origin,
     redirect_uris: [`${origin}${CALLBACK_PATH}`],

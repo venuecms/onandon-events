@@ -2,26 +2,18 @@ import { describe, expect, it } from 'vitest'
 import { defaultTranslator as t } from '#/lib/i18n/translate'
 import { mapCoverageNote, mapScopeNote } from './coverage'
 
-// Asserted in English, which is what `defaultTranslator` renders: the point of
-// these cases is the branch each payload takes and the plural form it lands
-// on, not the Swedish for it — messages/parity.test.ts is what holds the other
-// four languages to the same shape.
-
 describe('mapCoverageNote', () => {
   it('blames the filters only when there are filters', () => {
     const empty = { matched: 0, plottable: 0, plotted: 0 }
     expect(mapCoverageNote(t, empty, true)).toBe(
       'No events match these filters.',
     )
-    // An unfiltered empty index is a cold start, not a bad query.
     expect(mapCoverageNote(t, empty, false)).toBe(
       'No events in the index yet — check back soon.',
     )
   })
 
   it('explains an empty map that has matches behind it', () => {
-    // The common failure to pre-empt: records without coordinates are the
-    // rule, so an empty map is usually data, not a bug.
     expect(
       mapCoverageNote(t, { matched: 48, plottable: 0, plotted: 0 }, true),
     ).toBe('None of the 48 matching events publish map coordinates.')
@@ -40,8 +32,6 @@ describe('mapCoverageNote', () => {
   })
 
   it('does not call events "matching" when nothing is being matched', () => {
-    // On an unfiltered map "3 of 48 matching events" invites the question
-    // "matching what?" — these are just the events in the index.
     expect(
       mapCoverageNote(t, { matched: 48, plottable: 3, plotted: 3 }, false),
     ).toBe('3 of 48 events have map coordinates.')
@@ -92,11 +82,6 @@ describe('mapScopeNote', () => {
   })
 })
 
-// VEN-1096 review follow-up: the partial-coverage sentence's verb agrees with
-// the *plotted* count, so that is what plural selection reads. Selecting on
-// the matched total printed "1 von 5 … haben" in German and the singular for
-// several in Slovak, and left the `one` form unreachable — the total is always
-// 2 or more by the time this branch runs.
 describe('mapCoverageNote: the verb agrees with the plotted count', () => {
   const partial = { matched: 5, plottable: 1, plotted: 1 }
 

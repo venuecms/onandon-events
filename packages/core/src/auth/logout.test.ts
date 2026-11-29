@@ -60,8 +60,6 @@ describe('logout', () => {
     expect(revoke).not.toHaveBeenCalled()
   })
 
-  // The viewer is signed out from their point of view whatever the store did,
-  // so the cookie is not conditional on any of it.
   it('clears the cookie even when upstream revocation fails', async () => {
     const sid = await createAppSession(kv, USER)
     revoke.mockRejectedValue(new Error('PDS down'))

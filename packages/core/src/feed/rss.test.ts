@@ -1,10 +1,4 @@
 // @vitest-environment jsdom
-//
-// For DOMParser alone: the feed's whole job is to be a document a reader can
-// parse, and asserting that with a real XML parser is the only check that
-// covers the mistakes string assembly actually makes (an unescaped ampersand
-// in a venue name, a control character out of someone else's PDS). Every
-// other assertion here is on plain strings.
 import { describe, expect, it } from 'vitest'
 import {
   FEED_DESCRIPTION,
@@ -38,10 +32,8 @@ const OPTS = {
   nowMs: Date.parse('2026-07-02T09:00:00.000Z'),
 }
 
-// The jsdom environment above supplies DOMParser, but this package's tsconfig
-// carries no DOM lib on purpose — nothing in core may reach for a browser
-// global, and adding the lib for one test file would stop tsc saying so. So
-// the slice these assertions use is declared here instead.
+// core's tsconfig has no DOM lib on purpose, so the DOMParser slice used here
+// is declared locally.
 interface XmlNode {
   nodeName: string
   textContent: string | null
@@ -59,7 +51,6 @@ declare const DOMParser: {
   new (): { parseFromString: (source: string, type: string) => XmlDocument }
 }
 
-/** The feed as a parsed document, or the parser's complaint about it. */
 function parseXml(xml: string): XmlDocument {
   const doc = new DOMParser().parseFromString(xml, 'application/xml')
   const error = doc.querySelector('parsererror')
@@ -115,8 +106,6 @@ describe('xmlEscape', () => {
   })
 
   it('keeps the two that are line breaks as line breaks', () => {
-    // A soft break pasted out of a word processor. Deleting it would run the
-    // line before into the line after.
     expect(xmlEscape('Doors\u000B19:00')).toBe('Doors\n19:00')
     expect(xmlEscape('page\u000Cbreak')).toBe('page\nbreak')
   })
@@ -134,8 +123,6 @@ describe('eventWhenText', () => {
   })
 
   it('keeps an evening show on its own evening', () => {
-    // 8pm in New York is past midnight in UTC: printing the instant would
-    // name the wrong day, which is the one thing this line is for.
     expect(
       eventWhenText(makeEvent({ startsAt: '2026-07-14T20:00:00-04:00' })),
     ).toBe('TUESDAY 14 JULY 2026, 20:00 UTC-04:00')
@@ -154,26 +141,18 @@ describe('eventWhenText', () => {
   })
 
   it('prints a date-only event as the day it names, with no time', () => {
-    // Not "00:00": a time the record never claimed, and a whole evening's
-    // worth of wrong for anyone reading it west of Greenwich.
     expect(eventWhenText(makeEvent({ startsAt: '2026-07-12' }))).toBe(
       'SUNDAY 12 JULY 2026',
     )
   })
 
   it('prints a zoneless time as the clock it was written as, unlabelled', () => {
-    // The publisher meant the venue's own wall clock. Reading it as UTC is
-    // what keeps that clock intact here whatever zone the server runs in,
-    // and the missing label is the honest part: nothing in the record says
-    // this is 19:30 in Greenwich.
     expect(eventWhenText(makeEvent({ startsAt: '2026-07-12T19:30:00' }))).toBe(
       'SUNDAY 12 JULY 2026, 19:30',
     )
   })
 
   it('ignores a date-only end a day out, which is the all-day convention', () => {
-    // An event "on the 12th" is routinely written as ending on the 13th, so
-    // printing this would turn every one of them into a two-day run.
     expect(
       eventWhenText(
         makeEvent({ startsAt: '2026-07-12T20:00:00Z', endsAt: '2026-07-13' }),
@@ -182,8 +161,6 @@ describe('eventWhenText', () => {
   })
 
   it('ignores a midnight end a day after an all-day start', () => {
-    // The exclusive convention again, written with a clock on it this time:
-    // an event "on the 12th" ending at midnight on the 13th is one day.
     expect(
       eventWhenText(
         makeEvent({ startsAt: '2026-07-12', endsAt: '2026-07-13T00:00:00Z' }),
@@ -192,8 +169,6 @@ describe('eventWhenText', () => {
   })
 
   it('keeps its head on a date at the edge of what a Date can hold', () => {
-    // The offset shift can leave the representable range. One item without a
-    // date line is the cost; a throw would cost the subscriber the feed.
     expect(
       eventWhenText(makeEvent({ startsAt: '+275760-09-13T14:00:00+14:00' })),
     ).toBeNull()
@@ -204,8 +179,6 @@ describe('eventWhenText', () => {
   })
 
   it('prints a run of days, which is what keeps it in the feed', () => {
-    // selectFeedEvents keeps this exhibition for as long as it is on; without
-    // the end it would read as something that happened in June.
     expect(
       eventWhenText(
         makeEvent({ startsAt: '2026-06-01', endsAt: '2026-07-31' }),
@@ -214,9 +187,6 @@ describe('eventWhenText', () => {
   })
 
   it('prints a date-only end beside a zoned start, which borrows no label', () => {
-    // The zone-agreement refusal is about a *clock* the end would print in
-    // the start's zone. This end has none, and dropping it would shorten a
-    // two-month run to the morning it opened.
     expect(
       eventWhenText(
         makeEvent({ startsAt: '2026-06-01T10:00:00Z', endsAt: '2026-07-31' }),
@@ -225,9 +195,6 @@ describe('eventWhenText', () => {
   })
 
   it('reads a space-separated datetime as the clock it carries', () => {
-    // Records reach the store unvalidated and RFC 3339 §5.6 allows the space
-    // by agreement. Read as a bare day, this would lose its time and — worse
-    // — be parsed in the server's own zone, moving the day it names.
     expect(eventWhenText(makeEvent({ startsAt: '2026-07-12 19:30:00' }))).toBe(
       'SUNDAY 12 JULY 2026, 19:30',
     )
@@ -256,9 +223,6 @@ describe('eventWhenText', () => {
   })
 
   it('drops a same-day end that does not say which zone it is in', () => {
-    // The two halves share one label on a single day: printing
-    // "20:00–23:00 UTC+02:00" for an end that was never in that zone states
-    // a time the record does not claim.
     expect(
       eventWhenText(
         makeEvent({
@@ -270,9 +234,6 @@ describe('eventWhenText', () => {
   })
 
   it('prints both halves of a run whose ends disagree about zones', () => {
-    // Across days each half carries its own label, so there is nothing to
-    // refuse — and refusing would shorten a run the feed keeps because it is
-    // still on.
     expect(
       eventWhenText(
         makeEvent({ startsAt: '2026-06-01', endsAt: '2026-07-31T18:00:00Z' }),
@@ -341,8 +302,6 @@ describe('buildFeed', () => {
     expect(itemFields(xml, 'guid')).toEqual([
       'https://events.onandon.cc/events/did:plc:abc/rkey1',
     ])
-    // When the record was published, not when the event is: a reader sorts
-    // items by this.
     expect(itemFields(xml, 'pubDate')).toEqual([
       'Wed, 01 Jul 2026 10:00:00 GMT',
     ])
@@ -350,9 +309,6 @@ describe('buildFeed', () => {
   })
 
   it('keys an item by the permalink, which is its (did, rkey) identity', () => {
-    // A reader files an item under its guid, so this has to survive the store
-    // holding the same record under another collection variant — the uri
-    // would not.
     const xml = buildFeed(
       [
         makeEvent({
@@ -412,8 +368,6 @@ describe('buildFeed', () => {
   })
 
   it('names a venue that only its presence record names', () => {
-    // The claim lives nowhere in the event payload, so without the mirror
-    // this item would have no venue line at all where the card has a name.
     const xml = buildFeed([makeEvent({ startsAt: undefined })], {
       ...OPTS,
       claimedNames: new Map([['did:plc:abc', 'Inkonst']]),
@@ -435,9 +389,6 @@ describe('buildFeed', () => {
   })
 
   it('names the venue the sidecar gave, over the claimed page', () => {
-    // A VenueCMS site publishing through the shared identity: the claim
-    // names the aggregator, and the sidecar names the venue that put the
-    // event on.
     const xml = buildFeed(
       [makeEvent({ startsAt: undefined, venueName: 'FRIM' })],
       { ...OPTS, claimedNames: new Map([['did:plc:abc', 'VenueCMS']]) },
@@ -495,8 +446,6 @@ describe('buildFeed', () => {
   })
 
   it('builds an item from a card with no prose of its own', () => {
-    // What the route falls back to for an event evicted from the store
-    // between composing the feed and reading its payloads.
     const { description, ...card } = {
       ...makeEvent({ description: 'dropped' }),
     }
@@ -508,8 +457,6 @@ describe('buildFeed', () => {
   })
 
   it('survives text that would otherwise break the document', () => {
-    // All three from real records: an ampersand in a venue name, angle
-    // brackets in a title, and a control character no XML parser accepts.
     const xml = buildFeed(
       [
         makeEvent({
@@ -521,9 +468,6 @@ describe('buildFeed', () => {
       OPTS,
     )
     expect(itemFields(xml, 'title')).toEqual(['Jazz & Juice <live>'])
-    // One layer un-escaped by the XML parse, leaving the HTML a reader then
-    // renders — with the record's own ampersand still an entity inside it,
-    // and its soft break as the line break it stands for.
     expect(itemFields(xml, 'description')).toEqual(['<p>Doors<br />19:00</p>'])
     expect(xml).toContain('&amp;')
   })

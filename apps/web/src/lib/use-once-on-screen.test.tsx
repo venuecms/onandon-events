@@ -1,11 +1,4 @@
 // @vitest-environment jsdom
-//
-// The render-phase latches. They are three lines each and they hold a property
-// a reader of the component cannot see: that a value which arrived once cannot
-// be taken away by a later render. What they guard against is a payload
-// answering again with less — `fetchOnboarding` degrades its viewer half to
-// `prefs: null` rather than failing — and the symptom is a panel swapping the
-// rows someone is reading for a worse set.
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
@@ -25,7 +18,6 @@ afterEach(() => {
   root = null
 })
 
-/** Every value the hook returned, in render order. */
 function renders<T>(hook: () => T, inputs: ReadonlyArray<unknown>): Array<T> {
   const seen: Array<T> = []
   function Probe() {
@@ -63,9 +55,6 @@ describe('useFirstKnown', () => {
     expect(out).toEqual([null, null, 'stockholm'])
   })
 
-  // The whole reason it takes a key: a sign-out under a live component would
-  // otherwise keep answering with the account's value — the previous viewer's
-  // region ranking the rows the next one is shown.
   it('forgets what it knew when the value stops being theirs', () => {
     const passes = [
       { of: 'did:plc:a', value: 'stockholm' },

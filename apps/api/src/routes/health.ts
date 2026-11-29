@@ -5,16 +5,10 @@ import { PUBLIC } from '../security.ts'
 import type { RouteHandler } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
 
-// Shallow on purpose: one round trip to each dependency and no store read. A
-// health check that exercises the app is a health check that fails when a
-// feature does, and a load balancer then pulls an instance that was serving
-// everything else fine.
+// Shallow on purpose: a check that exercises features fails with them, and the balancer pulls a serving instance.
 export const HEALTH_TIMEOUT_MS = 2_000
 
-// The db probe's own budget, and it belongs to the query: a managed Postgres
-// that has scaled to zero answers its first connection in seconds, `getDb()`
-// only constructs a pool, and pg dials per query. An instance still waiting on
-// that resume genuinely cannot serve yet.
+// The query's own budget: a scaled-to-zero Postgres takes seconds to answer the first connection pg dials.
 export const HEALTH_DB_TIMEOUT_MS = 10_000
 
 const checkSchema = z.object({
@@ -36,12 +30,7 @@ export interface RedisPing {
 }
 
 export interface HealthProbes {
-  /**
-   * Defaults to a fail-fast client of this probe's own — core's three clients
-   * expose no ping and have deliberately different failure postures, so this
-   * proves redis is reachable rather than that any one of them is healthy.
-   * The db probe needs no seam: `getDb()` reads the globalThis one.
-   */
+  /** Defaults to a fail-fast client of its own: core's redis clients expose no ping. */
   getRedis?: () => Promise<RedisPing | null>
 }
 
@@ -64,9 +53,7 @@ function withTimeout<T>(
   ])
 }
 
-// The caught error is logged, never returned: this endpoint is public and
-// unauthenticated, and a pg failure's message carries the host and the role it
-// tried to authenticate as. Same rule `toProblem` applies to a 5xx.
+// Never returned: a pg failure's message names the host and role, and this endpoint is public.
 function down(label: string, error: unknown): Check {
   console.error(`[healthz] ${label} probe failed`, error)
   return { status: 'down', detail: 'did not answer' }
@@ -76,12 +63,7 @@ async function checkDb(): Promise<Check> {
   try {
     const db = await getDb()
     if (!db) return { status: 'down', detail: 'DATABASE_URL is not configured' }
-    // Still one round trip and still no store read — `to_regclass` answers
-    // from the catalog and returns null rather than raising. What it buys is
-    // the one way a reachable database cannot serve: nobody ran
-    // `supabase db push` against it. The service stopped migrating when
-    // Supabase took that over, so a deploy can land ahead of its schema, and
-    // `select 1` would call that healthy while every read 500s.
+    // `to_regclass` reads the catalog: it catches a reachable database nobody pushed the schema to, which `select 1` calls healthy.
     const { rows } = await withTimeout(
       db.query<{ present: boolean }>(
         `select to_regclass('public.events') is not null as present`,
@@ -116,11 +98,7 @@ async function checkRedis(
   }
 }
 
-// Postgres is the event store, so no connection means this instance cannot
-// serve and must leave the rotation. Redis holds the activity log, sessions
-// and a cache: losing it degrades features rather than the service, and
-// answering 503 for it would pull every instance out over a blip while the
-// read path was fine. So a dead redis is `degraded` — reported, and still 200.
+// A dead redis is `degraded` and still 200: it costs features, and a 503 would pull every instance over a blip.
 function overall(db: Check, redis: Check): 'ok' | 'degraded' | 'down' {
   if (db.status !== 'ok') return 'down'
   return redis.status === 'down' ? 'degraded' : 'ok'

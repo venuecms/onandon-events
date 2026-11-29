@@ -1,6 +1,4 @@
 import { defineConfig } from 'nitro'
 
-// Nothing to configure here any more: the one rule this held was a 300s
-// duration for the ingest cron, which apps/api serves now.
-// The file stays because the nitro plugin in vite.config.ts reads it.
+// Empty, but the nitro plugin in vite.config.ts reads this file.
 export default defineConfig({})

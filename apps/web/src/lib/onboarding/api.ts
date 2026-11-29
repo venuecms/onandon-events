@@ -12,21 +12,11 @@ import type {
 
 export type { FollowPackInput } from '@onandon/events-contracts'
 
-/**
- * The welcome screen's payload: the public catalog with the viewer's own half
- * folded in.
- *
- * Two reads rather than one, joined here. The catalog is identical for every
- * viewer and is held at the CDN; the follows and saved picks beside it are the
- * opposite of cacheable, and a single payload could be neither.
- */
+/** Two reads: the catalog is CDN-cached, the viewer's half is not cacheable at all. */
 export type OnboardingPayload = OnboardingCatalog & OnboardingViewer
 
-// What a viewer half that could not be read looks like. Signed-out rather than
-// a throw, because the page it decorates works without it — and because every
-// query over this payload already refuses to keep an answer that disagrees
-// with the header about who is looking, so a signed-in viewer re-reads it on
-// the next mount instead of being stuck with this.
+// Signed-out rather than a throw: the page works without it, and queries re-read
+// on mismatch with the header's viewer.
 const VIEWER_UNREAD: OnboardingViewer = {
   signedIn: false,
   followedDids: [],
@@ -42,13 +32,7 @@ export async function fetchOnboarding(
   return { ...(await catalog), ...(await viewer) }
 }
 
-/**
- * The rail's suggestions — public, and the same for every viewer.
- *
- * Who they are filtered for stays here rather than on the wire: the rail
- * subtracts what the viewer already follows (`visibleSuggestions`), which it
- * has to do anyway for follows made since the read.
- */
+/** Public; the rail subtracts the viewer's follows (`visibleSuggestions`). */
 export function fetchFollowSuggestions(
   region: SavedRegion | null,
   options?: RequestOptions,

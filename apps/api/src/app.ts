@@ -62,11 +62,6 @@ import type { oauthClientOrigin } from '@onandon/events-core/config'
 import type { Hook } from '@hono/zod-openapi'
 import type { ApiEnv } from './types.ts'
 
-/**
- * The seams a test substitutes for, and nothing else: every field here is a
- * network or store call this service makes on its own behalf. A route with no
- * entry takes its dependencies directly.
- */
 export interface AppOptions {
   health?: HealthProbes
   calendar?: Partial<CalendarDeps>
@@ -75,17 +70,10 @@ export interface AppOptions {
   replay?: typeof forceReplay
   oauthCallback?: typeof completeOAuthCallback
   oauthClientOrigin?: typeof oauthClientOrigin
-  /**
-   * Where the viewer comes from. Defaults to core's cookie→KV→OAuth read; a
-   * test supplies one so the session surface can be driven without a redis
-   * and a live atproto grant.
-   */
   session?: SessionReaders
 }
 
-// zod-openapi answers a failed `createRoute` validation itself unless a hook
-// takes it; taking it is what keeps a validation failure the same problem
-// document as every other error, request id included.
+// Taking the hook keeps a validation failure the same problem document as every other error.
 const validationHook: Hook<unknown, ApiEnv, string, unknown> = (result) => {
   if (!result.success) {
     throw new ApiError(
@@ -104,15 +92,9 @@ const validationHook: Hook<unknown, ApiEnv, string, unknown> = (result) => {
 }
 
 /**
- * The service. A factory rather than a module-level app: the entries build one
- * after loading config, and a test needs one no other test shares.
- *
- * Middleware order is load-bearing. The request id comes first so every log
- * line and every error response carries one. CORS precedes the session so a
- * rejected preflight never touches the session store. CSRF follows the session
- * read, because what it protects is the cookie that read uses. PostHog is
- * innermost of the four, so what it reports is a handler failing rather than a
- * request this service deliberately refused.
+ * Middleware order is load-bearing: request id first so every log and error carries one; CORS before
+ * the session so a rejected preflight never touches the store; CSRF after the session read it guards;
+ * PostHog innermost so it reports handler failures, not deliberate refusals.
  */
 export function createApp(options: AppOptions = {}) {
   const app = new OpenAPIHono<ApiEnv>({ defaultHook: validationHook })
@@ -127,14 +109,9 @@ export function createApp(options: AppOptions = {}) {
   app.use(csrfProtection())
   app.use(posthogCapture())
 
-  // `/openapi.json` and `/docs`. Before the routes deliberately: the document
-  // is generated per request off the same registry, so it describes whatever
-  // is registered by the time one is asked for.
   registerDocs(app)
 
-  // The viewer/session surface. Each module carries its own `noStore()` rather
-  // than a `/v1/*` policy here, because the public reads share that prefix and
-  // opt into the opposite one.
+  // Each module carries its own `noStore()`: the public reads share `/v1/*` and opt into the opposite policy.
   registerAuthRoutes(app)
   registerCurationRoutes(app)
   registerActivityRoutes(app)
@@ -144,16 +121,12 @@ export function createApp(options: AppOptions = {}) {
   registerVenueRoutes(app)
   registerMapRoutes(app)
 
-  // Bytes under a greedy wildcard, which no OpenAPI path template can
-  // describe — see routes/media.ts.
+  // A greedy wildcard has no OpenAPI path template, so this registers outside the document.
   app.on(['GET', 'HEAD'], MEDIA_PATH, mediaHandler(options.media))
 
   return (
     app
       .openapi(healthRoute, healthHandler(options.health))
-      // `/v1/events/facets` before `/v1/events/{did}/{rkey}`: the two cannot
-      // collide (one segment against two), but the public reads read best in
-      // the order a client meets them.
       .openapi(eventsRoute, eventsHandler)
       .openapi(facetsRoute, facetsHandler)
       .openapi(eventRoute, eventHandler)

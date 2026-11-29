@@ -42,7 +42,6 @@ describe('onboarded flag', () => {
 
   it('treats missing storage (SSR, privacy mode) as not onboarded', () => {
     expect(isOnboarded(null)).toBe(false)
-    // Must not throw — there is nowhere to write.
     markOnboarded(null)
   })
 
@@ -143,9 +142,6 @@ describe('region', () => {
   })
 })
 
-// VEN-1063. A separate flag from the onboarded one: the explainer is shown
-// by the header control, which a viewer who never opens /welcome still sees,
-// and dismissing one must not answer for the other.
 describe('location explainer flag', () => {
   it('round-trips through storage', () => {
     const storage = fakeStorage()
@@ -156,8 +152,6 @@ describe('location explainer flag', () => {
 
   it('treats missing storage (SSR, privacy mode) as not yet seen', () => {
     expect(locationPromptSeen(null)).toBe(false)
-    // Must not throw — there is nowhere to write, so the ask holds for this
-    // page only, which is the right way for a preference to fail.
     markLocationPromptSeen(null)
   })
 
@@ -182,9 +176,6 @@ describe('clearSavedPicks', () => {
     expect(isOnboarded(storage)).toBe(true)
   })
 
-  // Both flags mark the device rather than the account: the next viewer of a
-  // shared browser has already seen the explainer, and re-asking them would
-  // be a modal over a page they did not just arrive at.
   it('keeps the location explainer flag too', () => {
     const storage = fakeStorage()
     markLocationPromptSeen(storage)
@@ -211,17 +202,10 @@ describe('needsWelcome', () => {
   })
 
   it('takes the onboarded flag as the final answer', () => {
-    // Finishing with a blank form is allowed and dismissing is an answer, so
-    // without this a viewer who declined would meet the gate on every visit —
-    // and Back off /welcome would land them on it again.
     expect(needsWelcome({ ...blank, onboarded: true })).toBe(false)
   })
 })
 
-// VEN-1087: the gate above answers "does this device still need setting up".
-// This one answers the question the signed-out landing page has, which has a
-// third outcome — a visitor who has been through onboarding is done with
-// /welcome *and* has no feed to show.
 describe('landingRedirect', () => {
   const BERLIN = { lat: 52.52, lng: 13.405 }
   const blank: WelcomeGate = {
@@ -231,12 +215,6 @@ describe('landingRedirect', () => {
   }
 
   it('sends a visitor who has onboarded to the listing', () => {
-    // The page they would otherwise land on is the hero and its three public
-    // columns: no feed of their own, because a feed needs an account to
-    // compose one from, and no offer of setup either, because they have
-    // already answered it. The listing is every event there is, around the
-    // location they picked (which the store holds, not the URL) and with the
-    // controls to change it.
     expect(landingRedirect({ ...blank, onboarded: true })).toBe('/events')
     expect(landingRedirect({ ...blank, onboarded: true, region: BERLIN })).toBe(
       '/events',
@@ -244,30 +222,15 @@ describe('landingRedirect', () => {
   })
 
   it('still sends a visitor with an empty device to setup first', () => {
-    // Order matters: /welcome is the answer for a viewer who has not been
-    // through it, whatever this rule would say next.
     expect(landingRedirect(blank)).toBe('/welcome')
   })
 
   it('leaves a visitor who has picks but never onboarded on the page', () => {
-    // One way to be this viewer: /welcome writes each pick as it is made, so
-    // leaving that screen through a pack's venue link — rather than through
-    // "Show me events", which sets the flag — is a device with picks on it
-    // and the offer still unanswered. needsWelcome lets them through, and the
-    // hero's nudge is the only route back into setup, so bouncing them to the
-    // listing would take it away from them.
-    //
-    // (The header's city picker does not make one: it writes the location
-    // cookie, not this region — saveRegion has a single caller, and it is the
-    // setup screen.)
     expect(landingRedirect({ ...blank, region: BERLIN })).toBeNull()
     expect(landingRedirect({ ...blank, interests: ['jazz'] })).toBeNull()
   })
 })
 
-// VEN-1101: the third question off the same gate — where a sign-in lands.
-// Signing in is what makes For You answerable, so the listing can never be the
-// answer here, however the other two rules read.
 describe('signInLanding', () => {
   const BERLIN = { lat: 52.52, lng: 13.405 }
   const blank: WelcomeGate = {
@@ -287,10 +250,6 @@ describe('signInLanding', () => {
   })
 
   it('never answers the listing, whatever the device holds', () => {
-    // The whole of VEN-1101: the search page is the page you get for having no
-    // account, and landingRedirect sends an onboarded *signed-out* visitor
-    // there. A sign-in that inherited that answer — or the URL it left the
-    // viewer on — landed them on search with an account in hand.
     for (const onboarded of [false, true]) {
       for (const region of [null, BERLIN]) {
         for (const interests of [[], ['jazz']]) {
@@ -322,8 +281,6 @@ describe('readWelcomeGate', () => {
   })
 
   it('answers for a device with no storage at all (SSR, privacy mode)', () => {
-    // Every caller reads it on a click or in an effect, but a gate that threw
-    // during a server render would take the page down rather than the feature.
     expect(readWelcomeGate(null)).toEqual({
       onboarded: false,
       region: null,
@@ -351,8 +308,6 @@ describe('railRegion', () => {
     )
   })
 
-  // The case the rail used to get from the server: a viewer who onboarded on
-  // another browser, where this localStorage knows nothing about them.
   it('falls back to the account copy on a device that has none', () => {
     expect(railRegion(null, { region: ACCOUNT, interests: [] })).toEqual(
       ACCOUNT,

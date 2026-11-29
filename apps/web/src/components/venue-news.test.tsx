@@ -43,21 +43,15 @@ describe('VenueNewsPanel', () => {
     expect(html).toContain('2 days ago')
     expect(html).toContain('post text 1')
     expect(html).toContain('post text 2')
-    // The permalink is cut from the at-uri, so the two cannot disagree.
     expect(html).toContain(
       `https://bsky.app/profile/${encodeURIComponent(DID)}/post/rkey1`,
     )
-    // External links: a post opens on bsky.app in a new tab, without an
-    // opener reference back to this page.
     expect(html).toContain('target="_blank"')
     expect(html).toContain('rel="noreferrer"')
     expect(html.match(/<li\b/g)).toHaveLength(2)
   })
 
   it('always has an avatar disc: the account initial stands in for a missing image', () => {
-    // Radix's AvatarImage renders only once the image loads, so the static
-    // markup shows the fallback — which is exactly the degraded path a
-    // broken CDN blob takes at runtime.
     const html = render({
       avatar: undefined,
       posts: [post(1, '2026-11-08T11:00:00.000Z')],
@@ -73,7 +67,6 @@ describe('VenueNewsPanel', () => {
 
     const empty = render()
     expect(empty).toContain('No posts yet.')
-    // The empty state names whose silence it is.
     expect(empty).toContain('Larry’s Corner')
   })
 

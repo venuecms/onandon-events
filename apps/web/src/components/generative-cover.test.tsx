@@ -1,7 +1,4 @@
 // @vitest-environment jsdom
-//
-// The wiring with the card; the drawing itself is covered by the placeholder
-// lib's node tests.
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -156,7 +153,6 @@ describe('the generative cover', () => {
     const ink = part('ink')!
     expect(ink.style.backgroundColor).toBe('var(--foreground)')
 
-    // The same three ways in as the photo reveal, and never focus-within.
     for (const state of REVEAL_STATES) {
       expect(ink.className).toContain(`${state}:opacity-45`)
       expect(ink.className).not.toContain(`${state}:opacity-0`)
@@ -164,10 +160,6 @@ describe('the generative cover', () => {
     expect(ink.className).toContain('duration-75')
     expect(ink.className).not.toContain('focus-within:')
 
-    // The legibility budget: the drawing's weight and the standing wash are
-    // what keep the card's never-inverting text readable over the ink, so a
-    // rise here must come through this test, not slip past it. An exact
-    // token, not a substring a variant-prefixed copy could satisfy.
     expect(classList(ink)).toContain('opacity-35')
 
     const veil = part('veil')!
@@ -198,8 +190,6 @@ describe('the generative cover', () => {
       expect(z.length).toBeGreaterThan(0)
       expect(z.filter((c) => !c.startsWith('-z-'))).toEqual([])
     }
-    // And the grain still prints over the drawing: it comes after every
-    // generative layer at the same negative level.
     const grain = document.querySelector<HTMLElement>('.riso-grain')!
     const last = Array.from(layers()).at(-1)!
     expect(
@@ -217,8 +207,6 @@ describe('the generative cover', () => {
     await render(<EventCard event={BASE} timeZone="UTC" />)
     expect(claims).toHaveLength(1)
     act(() => root!.unmount())
-    // Resolving now must not warn about a state update on an unmounted
-    // component — the effect's cleanup dropped the claim.
     await settle(0)
     expect(layers()).toHaveLength(0)
   })

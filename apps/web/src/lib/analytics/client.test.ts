@@ -28,9 +28,6 @@ describe('createAnalytics', () => {
   })
 
   it('never loads the SDK when analytics is unconfigured', async () => {
-    // The local-dev and no-env-var case. posthog-js is a dynamic import, so
-    // not calling the loader is also what keeps it out of the bytes a dev
-    // machine downloads.
     const load = vi.fn()
     const analytics = createAnalytics({ settings: null, load })
 
@@ -41,8 +38,6 @@ describe('createAnalytics', () => {
   })
 
   it('loads once however many times it is started', async () => {
-    // The mounting component's effect can run twice under StrictMode, and
-    // posthog.init() a second time is not free.
     const { sink, inits } = fakeSink()
     const load = vi.fn(() => Promise.resolve(sink))
     const analytics = createAnalytics({ settings: SETTINGS, load })
@@ -74,10 +69,6 @@ describe('createAnalytics', () => {
   })
 
   it('holds events captured while the SDK is still loading, in order', async () => {
-    // The SDK arrives over the network a moment after hydration, and a click
-    // in that window is exactly the kind of first-interaction signal worth
-    // having. Dropping it would make the numbers quietly wrong rather than
-    // visibly missing.
     const { sink, captured } = fakeSink()
     let release = () => {}
     const loaded = new Promise<AnalyticsSink>((resolve) => {
@@ -135,8 +126,6 @@ describe('createAnalytics', () => {
 
   describe('when analytics cannot work', () => {
     it('survives a loader that rejects', async () => {
-      // An ad blocker, a CSP rule, or an offline first paint. Analytics is
-      // never load-bearing: a failed load has to leave the page working.
       const onError = vi.fn()
       const analytics = createAnalytics({
         settings: SETTINGS,
@@ -159,8 +148,6 @@ describe('createAnalytics', () => {
       analytics.track('sign in started', {})
       await analytics.start()
 
-      // Nothing to assert against a sink that never arrived; the point is
-      // that a blocked page doesn't retain every event for its lifetime.
       expect(analytics.pendingCount()).toBe(0)
     })
 
@@ -183,8 +170,6 @@ describe('createAnalytics', () => {
     })
 
     it('survives capture throwing, because track is called from click handlers', async () => {
-      // `track` sits inside save/follow/RSVP handlers. If a capture failure
-      // propagated it would surface to the viewer as the action failing.
       const onError = vi.fn()
       const analytics = createAnalytics({
         settings: SETTINGS,
@@ -228,8 +213,6 @@ describe('createAnalytics', () => {
       })
       await expect(analytics.start()).resolves.toBeUndefined()
 
-      // The second queued event still goes out: one bad payload must not
-      // discard the rest of the flush.
       expect(captured).toEqual([['venue follow toggled', undefined]])
       expect(onError).toHaveBeenCalledTimes(1)
     })

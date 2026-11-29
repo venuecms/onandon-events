@@ -9,10 +9,6 @@ export function suggestionOptionId(listboxId: string, index: number): string {
   return `${listboxId}-option-${index}`
 }
 
-// The dropdown half of the sign-in handle combobox (VEN-1068). Presentation
-// only — the input owns the open/highlight state, because the two halves
-// share one keyboard: arrows move the highlight from the input, and
-// aria-activedescendant points here.
 export function HandleSuggestionList({
   suggestions,
   highlightedIndex,
@@ -23,16 +19,12 @@ export function HandleSuggestionList({
   suggestions: HandleSuggestion[]
   highlightedIndex: number
   listboxId: string
-  // The rows are a kept-previous list while a newer term's request is in
-  // flight — dimmed so it reads as stale instead of final, the same signal
-  // the city picker gives.
   stale: boolean
   onPick: (suggestion: HandleSuggestion) => void
 }) {
   const t = useTranslate()
-  // Eight rows overflow max-h-64, and the highlight is driven from the
-  // input's keyboard rather than focus — so without this, arrowing past the
-  // fold moves aria-activedescendant onto a row the viewer cannot see.
+  // The highlight is driven from the input, not focus, so the list scrolls it
+  // into view itself.
   const listRef = useRef<HTMLUListElement>(null)
   useEffect(() => {
     if (highlightedIndex < 0) return
@@ -51,9 +43,8 @@ export function HandleSuggestionList({
         'absolute inset-x-0 top-full z-10 mt-1 max-h-64 overflow-auto rounded-lg border border-border/60 bg-card py-1 shadow-md',
         stale && 'opacity-60',
       )}
-      // On the list itself, not the rows: a mousedown anywhere in here — a
-      // row, the padding, the scrollbar of an overflowing list — must not
-      // blur the input, whose onBlur closes this list mid-interaction.
+      // On the list, not the rows: any mousedown in here would blur the input,
+      // which closes the list.
       onMouseDown={(mouseEvent) => mouseEvent.preventDefault()}
     >
       {suggestions.map((suggestion, index) => (
@@ -68,8 +59,6 @@ export function HandleSuggestionList({
           )}
           onClick={() => onPick(suggestion)}
         >
-          {/* Decorative: the handle beside it says who this is. The fallback
-              keeps a dead or missing image from collapsing the row. */}
           <Avatar className="size-6 shrink-0">
             <AvatarImage
               src={suggestion.avatar}

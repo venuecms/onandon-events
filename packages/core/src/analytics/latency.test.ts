@@ -5,8 +5,6 @@ import {
   spanProperties,
 } from './latency.ts'
 
-// A clock the test drives, so durations are exact rather than approximately
-// whatever the machine managed.
 function fakeClock(): { now: () => number; advance: (ms: number) => void } {
   let ms = 1_000
   return {

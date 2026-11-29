@@ -10,57 +10,30 @@ import { build } from 'esbuild'
 import { bundleOptions, esbuildTarget } from '../../build.ts'
 import { PACKAGE_DIR } from '../../paths.ts'
 
-// Packaging for one platform, around the bundle every platform gets. A build
-// that writes `.vercel/output` is handed over as finished work: no detection,
-// no compile, no `node_modules` to trace. Delete this directory and
-// `vercel.json` and the service still builds (`pnpm bundle`) and still runs
-// (`node dist/server.mjs`) — asserted by `src/deploy/boundary.test.ts`.
-//
+// `.vercel/output` is handed over as finished work: the platform detects and compiles nothing.
 // https://vercel.com/docs/build-output-api/v3
 
-/** Written by this build and read by the platform; everything else is ignored. */
 export const OUTPUT_DIRECTORY = '.vercel/output'
 
-/**
- * The function, named as a route's `dest` names it:
- * `.vercel/output/functions/api.func`. Called `api` because that is the prefix
- * the service's own infrastructure paths already live under — `/api/feed.xml`,
- * `/api/cron/replay` — so a request that reaches it by the catch-all below is
- * reported under a path that exists.
- */
+/** `api`, so a request reaching it by the catch-all is reported under a path that exists. */
 export const FUNCTION = 'api'
 
-/**
- * The replay, deployed as a second function over the same bundle so that
- * `maxDuration` applies to it alone. A duration is a property of a function
- * and not of a path inside one, so the only way to give the ingest five
- * minutes without giving every read five minutes is a second function the
- * router prefers for that one path. A long-running server has no such split,
- * which is why this lives here and not in the route.
- */
+/** A second function over the same bundle, so `maxDuration` applies to the replay alone. */
 export const CRON_FUNCTION = 'api/cron/replay'
 
 /** Long enough for a replay from the ingest horizon, and the platform's ceiling. */
 export const REPLAY_MAX_DURATION_SECONDS = 300
 
-/** The module the function bundles from. */
 export const BUNDLE_ENTRY = 'src/deploy/vercel/entry.ts'
 
-/**
- * The platform's Node runtimes, oldest first. 20 is deliberately absent: the
- * build command runs TypeScript under plain `node`, which needs 22, so a
- * project set to 20 fails before it could ask for a `nodejs20.x` function.
- */
+/** 20 is absent: the build command runs TypeScript under plain `node`, which needs 22. */
 const NODE_RUNTIMES = [22, 24, 26] as const
 
 export interface FunctionConfig {
   readonly runtime: string
   readonly handler: string
   readonly launcherType: 'Nodejs'
-  /**
-   * The platform's request/response sugar, which reads and parses the body
-   * before the handler sees it. Hono reads the request itself.
-   */
+  /** Off: it parses the body before Hono can read it. */
   readonly shouldAddHelpers: false
   readonly supportsResponseStreaming: true
   readonly maxDuration?: number
@@ -77,19 +50,10 @@ export interface BuildOutputConfig {
 export interface BuildReport {
   readonly runtime: string
   readonly bundleBytes: number
-  /** Every function written, by the name its `.func` directory carries. */
   readonly functions: ReadonlyArray<string>
 }
 
-/**
- * The runtime the emitted functions ask for, from the Node this build runs on.
- * On the platform that is the project's Node.js Version setting, which keeps
- * the runtime chosen in one place — the dashboard — rather than pinned here
- * where it would drift from the image the build actually used.
- *
- * An odd major is rounded up rather than rejected: `node --version` locally is
- * whatever a developer has, and only even majors are ever runtimes.
- */
+/** From the build's Node (the project's Node.js Version setting); an odd major rounds up. */
 export function planRuntime(version: string): string {
   const major = Number.parseInt(version.replace(/^v/, ''), 10)
   if (!Number.isInteger(major)) {
@@ -105,7 +69,6 @@ export function planRuntime(version: string): string {
   return `nodejs${runtime ?? NODE_RUNTIMES[NODE_RUNTIMES.length - 1]}.x`
 }
 
-/** What to downlevel to for a runtime: `nodejs22.x` is esbuild's `node22`. */
 export function runtimeTarget(runtime: string): string {
   return esbuildTarget(runtime.replace(/^nodejs/, 'v').replace(/\.x$/, ''))
 }
@@ -125,14 +88,8 @@ export function functionConfig(
 }
 
 /**
- * The routing this build publishes, which is the whole of it: `filesystem`
- * first, so a request for a path a function is deployed at reaches that
- * function — which is what gives the replay its own duration — and then
- * everything else to the catch-all.
- *
- * A `dest` selects the function; it does not rewrite what the function reads.
- * Hono routes on the request's own URL, and that is the URL the platform
- * passes through.
+ * `filesystem` first, so the replay path reaches its own function. A `dest` picks the function
+ * without rewriting the URL Hono routes on.
  */
 export function buildConfig(): BuildOutputConfig {
   return {
@@ -143,17 +100,12 @@ export function buildConfig(): BuildOutputConfig {
 
 export interface BuildOutputOptions {
   readonly packageDir?: string
-  /** Where to write it. Separate from `packageDir` so a test can take it. */
   readonly outputDir?: string
   readonly nodeVersion?: string
   readonly log?: (message: string) => void
 }
 
-/**
- * Write `.vercel/output`. The directory is removed first: a stale function
- * from an earlier build would be deployed beside the new one, and it would
- * answer for every path the router prefers it for.
- */
+/** Clears the directory first: a stale function would deploy beside the new one. */
 export async function writeBuildOutput(
   options: BuildOutputOptions = {},
 ): Promise<BuildReport> {
@@ -164,9 +116,7 @@ export async function writeBuildOutput(
   const outputDir = options.outputDir ?? resolve(packageDir, OUTPUT_DIRECTORY)
   rmSync(outputDir, { recursive: true, force: true })
 
-  // This service publishes no files of its own. The directory says so, which
-  // is what keeps the deployment from falling back to serving a project root
-  // full of source.
+  // Must exist even if empty, or the deployment falls back to serving the project root.
   mkdirSync(resolve(outputDir, 'static'), { recursive: true })
 
   const bundle = resolve(outputDir, `functions/${FUNCTION}.func/index.mjs`)
@@ -183,10 +133,7 @@ export async function writeBuildOutput(
     `${JSON.stringify(functionConfig(runtime), null, 2)}\n`,
   )
 
-  // The same bytes rather than a symlink to them. A symlinked `.func` is
-  // followed by the uploader today, but a function that silently deployed
-  // empty would only show up as the ingest having stopped, and the duplicate
-  // costs the build a file copy.
+  // A copy, not a symlink: a `.func` that silently deployed empty would show only as ingest stopping.
   const replay = resolve(outputDir, `functions/${CRON_FUNCTION}.func/index.mjs`)
   mkdirSync(dirname(replay), { recursive: true })
   copyFileSync(bundle, replay)

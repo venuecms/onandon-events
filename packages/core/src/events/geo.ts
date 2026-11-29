@@ -1,56 +1,28 @@
 import { EARTH_RADIUS_KM, locationCoords } from './filter.ts'
 import type { EventLocation } from './types.ts'
 
-// Grid-cell spatial index for the feed's "near me" filter, which turns the
-// narrowing into a set lookup: every coordinate-bearing location is a member
-// of its cell, and a radius search unions the cells its circle touches.
-//
-// The covering is a strict superset of the circle, so candidates are
-// re-verified against the real haversine predicate. That is the point: the
-// index only has to be conservative, so it can never change which events a
-// filter matches and no second notion of "near" enters the codebase.
-//
-// Which is why this is not redis GEOSEARCH: it is exact in its own geodesic
-// (6372.797 km) rather than haversineKm's (6371 km), so the feed and the
-// in-memory map view would disagree at the boundary. GEOADD also rejects
-// latitudes past ±85.05°, failing the write pipeline an arctic record rode in
-// on rather than merely widening a search.
+// Grid-cell index for the "near me" filter. Candidates are re-verified against
+// haversineKm, so the index only has to be a superset. Not redis GEOSEARCH: its
+// different geodesic would disagree at the boundary, and it rejects |lat| > 85.05°.
 
-// Cell side in degrees. A degree of latitude is ~111 km, so a 1° cell holds
-// the default 100 km search in a handful of cells per axis while keeping the
-// per-event write to a single set in almost every case. Smaller cells would
-// narrow harder at the cost of multiplying both the write fan-out and the
-// keys a wide search has to union.
 export const GEO_CELL_DEG = 1
 const LAT_ROWS = Math.round(180 / GEO_CELL_DEG)
 const LNG_COLS = Math.round(360 / GEO_CELL_DEG)
 
-// Cells one radius search may union before it stops narrowing and hands the
-// whole job to the store's streaming filter. Generous for the radii a user
-// can actually pick (the default 100 km is ~12 cells, 500 km is ~135) with a
-// cliff beyond that, because the trade inverts: a search wide enough to touch
-// more cells than this matches so much of the store that the streaming filter
-// fills its page from the first window regardless, and the union would be pure
-// overhead.
+// Past this many cells the search matches so much that the streaming filter
+// fills its page anyway, and the union is pure overhead.
 export const GEO_CELL_CAP = 256
 
 const DEG = 180 / Math.PI
 const RAD = Math.PI / 180
 
-// Row of the grid a latitude falls in. Out-of-range values are clamped
-// rather than dropped: a record carrying a nonsense latitude is garbage
-// either way (haversineKm will return a nonsense distance for it too), and
-// clamping keeps it findable from the polar row instead of making it
-// invisible to the index while still visible to the filter.
+// Clamped rather than dropped, so a garbage latitude stays findable.
 function latRow(latDeg: number): number {
   const clamped = Math.min(90, Math.max(-90, latDeg))
   return Math.min(LAT_ROWS - 1, Math.floor((clamped + 90) / GEO_CELL_DEG))
 }
 
-// Column of the grid a longitude falls in. Longitudes wrap, so the
-// antimeridian is a seam the grid crosses rather than a wall it stops at:
-// +180 and -180 are one column, and a search centred at 179.8° finds the
-// cells on the far side of it.
+// Longitudes wrap: +180 and -180 are one column.
 function lngCol(lngDeg: number): number {
   const wrapped = (((lngDeg + 180) % 360) + 360) % 360
   return Math.min(LNG_COLS - 1, Math.floor(wrapped / GEO_CELL_DEG))
@@ -60,10 +32,7 @@ export function geoCellId(latDeg: number, lngDeg: number): string {
   return `${latRow(latDeg)}:${lngCol(lngDeg)}`
 }
 
-// The cells an event occupies — one per distinct cell among its
-// coordinate-bearing locations, read by exactly the rule the geo filter uses
-// (locationCoords), so an event is indexed if and only if the filter could
-// match it.
+// Same rule as the geo filter, so an event is indexed iff the filter could match it.
 export function geoCellsOf(locations: EventLocation[]): string[] {
   const out = new Set<string>()
   for (const l of locations) {
@@ -74,11 +43,7 @@ export function geoCellsOf(locations: EventLocation[]): string[] {
   return [...out]
 }
 
-// Cells whose union contains every point within `radiusKm` of (lat, lng), or
-// null when the search cannot be narrowed this way — a nonsense centre or
-// radius, or a circle wide enough to need more than GEO_CELL_CAP cells.
-// Callers treat null as "no geo narrowing" and fall back to filtering
-// payloads, so declining is always safe and never wrong.
+// null declines to narrow; callers fall back to filtering, which is always safe.
 export function geoCoveringCells(
   latDeg: number,
   lngDeg: number,
@@ -86,8 +51,6 @@ export function geoCoveringCells(
 ): string[] | null {
   if (!Number.isFinite(latDeg) || !Number.isFinite(lngDeg)) return null
   if (!Number.isFinite(radiusKm) || radiusKm <= 0) return null
-  // Arc the radius subtends. Half the globe or more has no meaningful
-  // bounding box left to compute.
   const angular = radiusKm / EARTH_RADIUS_KM
   if (angular >= Math.PI / 2) return null
 
@@ -97,26 +60,18 @@ export function geoCoveringCells(
   const rowFrom = latRow(latMin * DEG)
   const rowTo = latRow(latMax * DEG)
 
-  // A circle reaching over a pole spans every meridian, so there is no
-  // longitude band to narrow to — and a full row of columns already exceeds
-  // the cap below, so this declines rather than enumerating the globe. The
-  // three ways to say it are the same condition: the band runs past a pole,
-  // or asin's argument leaves [-1, 1].
+  // A circle reaching over a pole spans every meridian: nothing to narrow.
   const cosLat = Math.cos(lat0)
   const sinA = Math.sin(angular)
   if (latMax >= Math.PI / 2 || latMin <= -Math.PI / 2 || sinA >= cosLat) {
     return null
   }
 
-  // Longitude half-span of the bounding box. The circle's easternmost and
-  // westernmost points are where it runs tangent to a meridian, which is not
-  // at the centre's own latitude — hence asin, not a flat cos(lat) division,
-  // which would under-cover by exactly the sliver that bulges poleward.
+  // asin, not a flat cos(lat) division, which under-covers the poleward bulge.
   const dLng = Math.asin(sinA / cosLat) * DEG
   const from = lngCol(lngDeg - dLng)
   const to = lngCol(lngDeg + dLng)
-  // Walk forward from `from` to `to` the short way round, so a span crossing
-  // the seam enumerates across it instead of back through every other column.
+  // The short way round, so a seam-crossing span doesn't walk the whole globe.
   const span = ((to - from + LNG_COLS) % LNG_COLS) + 1
   const cols: number[] = []
   for (let i = 0; i < span; i++) cols.push((from + i) % LNG_COLS)

@@ -5,19 +5,10 @@ import type * as JetstreamModule from './jetstream.ts'
 import type * as StoreModule from './store.ts'
 import type { VenueEvent } from './types.ts'
 
-// The venue page's read (VEN-862): one page of a repo's events in feed
-// order, reading only the rows it returns rather than the repo's whole
-// history. One path since VEN-980 — the scan fallback existed for a redis
-// feed index that could be mid-backfill, and went with it — so what these
-// assert is the page sequence itself: every event, in feed order, this repo's
-// only, terminating.
-
 const NOW = Date.parse('2026-10-03T12:00:00.000Z')
 const VENUE = 'did:plc:venue'
 
-// The undated fixture is the reason createdAt sits inside the horizon: with
-// no start or end, createdAt is the retention clock, and every read imposes
-// the horizon.
+// createdAt must sit inside the horizon: it is an undated event's retention clock.
 function makeEvent(rkey: string, startsAt?: string): VenueEvent {
   return makeTestEvent(VENUE, rkey, {
     name: `Event ${rkey}`,
@@ -32,7 +23,6 @@ const EVENTS = [
   makeEvent('up3', '2026-10-06T20:00:00.000Z'),
   makeEvent('undated'),
   makeEvent('past1', '2026-09-20T20:00:00.000Z'),
-  // Another repo's event, so a page that leaked it would be visible.
   makeTestEvent('did:plc:other', 'foreign', {
     name: 'Event foreign',
     createdAt: '2026-10-01T00:00:00.000Z',

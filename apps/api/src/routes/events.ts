@@ -53,37 +53,21 @@ export const eventsHandler: RouteHandler<typeof eventsRoute, ApiEnv> = async (
     cursor: rawCursor,
     limit: rawLimit,
   })
-  // One clock for the whole scroll session: the first page pins Date.now()
-  // into the cursor, and every later page sorts, buckets, and slices under
-  // that same frozen clock. That keeps the page sequence mutually consistent
-  // — an event whose start time passes mid-session can't flip buckets between
-  // pages and duplicate or get skipped.
+  // One clock per scroll session, frozen into the cursor, so an event starting mid-session can't flip buckets between pages.
   const now = resume?.nowMs ?? Date.now()
   const page = await cache({
     type: 'feedPage',
     params: [filters, cursor, limit],
-    // Only first pages reach redis. Later pages have a key per scroll position
-    // and clock, so they stop at memory and the CDN. An empty answer may be a
-    // cold store, for the reason below.
+    // Only first pages reach redis: later pages have a key per scroll position and clock.
     remote: !cursor,
     keep: ({ total, events }) => total > 0 || events.length > 0,
     fetch: async () => {
-      // Freshness is checked once, before the page: a cold store is one
-      // ingestion may fill seconds from now.
       await ensureFresh()
       return loadFeedPage(filters, { cursor, limit }, now)
     },
   })
-  // An empty store is not an answer worth keeping: on a fresh deploy ingestion
-  // may be seconds away, and pinning "0 events" at the edge would outlast it
-  // by the whole window. A merely empty *result* — filters that match nothing
-  // against a populated store — is a real answer and caches.
-  //
-  // `total` only proves population on first pages: the summary count is
-  // skipped on cursor pages (total 0 by construction), so a cursor page caches
-  // on its own events and probes the count only when it is empty. The probe
-  // only decides cacheability — its failure must not reject a page the store
-  // already answered.
+  // An empty store may be seconds from ingestion, so only a populated one caches; an empty *result* against it is real.
+  // `total` is 0 on cursor pages, so an empty one probes the count, and a failed probe must not reject the page.
   if (
     page.total > 0 ||
     page.events.length > 0 ||
@@ -146,10 +130,7 @@ export const facetsHandler: RouteHandler<typeof facetsRoute, ApiEnv> = async (
   c,
 ) => {
   const options = await loadFacetOptions(facetRequestOf(c.req.valid('query')))
-  // No options means either a cold store or a query that matches nothing, and
-  // this endpoint cannot tell them apart — the type-ahead's candidate set is
-  // capped, so an empty result is not evidence the store is empty. Caching it
-  // would pin dead filter pickers at the edge.
+  // Empty may be a cold store, which the capped candidate set cannot tell apart; never pin dead pickers at the edge.
   if (options.length > 0) c.var.cachePublicly()
   return c.json(options, 200)
 }
@@ -186,13 +167,8 @@ export const eventHandler: RouteHandler<typeof eventRoute, ApiEnv> = async (
   c,
 ) => {
   const { did, rkey } = c.req.valid('param')
-  // `eventRef` stringifies rather than gating, because a client sending a
-  // numeric rkey addresses the record it meant to. A DID is not like that:
-  // these are path segments anyone can write, and the venue reads already
-  // refuse a junk one rather than spending two point reads on it.
-  //
-  // Raised as the validation failure it is, not a bare bad_request, so one
-  // malformed DID reads the same to a client whichever route it reached.
+  // A junk DID is refused before two point reads, as a validation failure like the venue routes'. A numeric
+  // rkey is stringified instead: it still names the record meant.
   if (!isDid(did)) {
     throw new ApiError(
       400,
@@ -206,10 +182,6 @@ export const eventHandler: RouteHandler<typeof eventRoute, ApiEnv> = async (
     params: [did, rkey],
     fetch: () => lookupEvent(did, rkey),
   })
-  // The server fn answered a miss with `null` because its caller was a route
-  // that renders a not-found page; over HTTP the same answer is a 404. It
-  // stays dynamic either way: an event that lands moments later must not be
-  // answered 404 from the edge for the rest of the window.
   if (!event) throw notFound(`No indexed event at ${did}/${rkey}`)
   c.var.cachePublicly()
   return c.json(event, 200)

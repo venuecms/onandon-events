@@ -22,9 +22,6 @@ import {
 import * as contracts from './index.ts'
 
 describe('rejection', () => {
-  // A transform that throws escapes safeParse, which under Hono is a 500 for
-  // what is really a 400. Every coercion must report through the issue list
-  // instead, so this covers each schema whose rules live in its coercion.
   const rejecting: Array<[string, z.ZodType, unknown]> = [
     [
       'claim: non-string name',
@@ -109,7 +106,6 @@ describe('rejection', () => {
         },
       },
     ],
-    // An end with no start names no interval, and the feed sorts by the start.
     [
       'compose: an end time with no start',
       createEventInputInputSchema,
@@ -143,7 +139,6 @@ describe('rejection', () => {
       createEventInputInputSchema,
       { name: 'Show', place: { label: 'Fylkingen' } },
     ],
-    // The 0,0 sentinel, which is a missing coordinate rather than a place.
     [
       'compose: a place at null island',
       createEventInputInputSchema,
@@ -188,8 +183,6 @@ describe('rejection', () => {
     },
   )
 
-  // The sentences the coercers threw survive into the issue list, so a
-  // caller that showed the message still shows the same words.
   it.each([
     ['name must be a string', { did: 'did:plc:a', name: 5 }],
     ['name is too long', { did: 'did:plc:a', name: 'x'.repeat(200) }],
@@ -199,11 +192,6 @@ describe('rejection', () => {
     expect(() => claimInputInputSchema.parse(input)).toThrow(message)
   })
 
-  // `reject` hands back zod's abort sentinel, which is a truthy object. A
-  // coercion that carried on after one assigned it as a field's value, so a
-  // numeric url was reported as both "must be a string" and "must be an
-  // http(s) URL" — two issues naming one field, the second of them about a
-  // value the request never sent.
   it.each([
     [
       'a non-string link',
@@ -283,14 +271,8 @@ describe('event payload shapes', () => {
 })
 
 describe('openapi metadata', () => {
-  // The spec in VEN-1115 is generated from these, and a schema with no id
-  // lands in it as an inline anonymous object rather than a named component.
-  // Excluded by shape, not by name: a `coerced()` pipe is a ZodPipe, and the
-  // id belongs on the contract it validates into — naming the pipe too would
-  // put two components in the spec for one payload. Filtering on an
-  // `InputSchema` suffix instead skipped eight real contracts whose own names
-  // end that way (claimInputSchema, loginInputSchema, rsvpInputSchema, …),
-  // which is the kind of hole that reads exactly like success.
+  // By shape, not name: a `coerced()` pipe takes no id (its contract does), and
+  // several real contracts end in `InputSchema`.
   const named: Array<{ name: string; schema: z.ZodType }> = Object.entries(
     contracts,
   ).flatMap(([name, value]) =>
@@ -314,8 +296,6 @@ describe('openapi metadata', () => {
     expect(ids.length - new Set(ids).size).toBe(0)
   })
 
-  // An id'd schema generates as a $ref into $defs, which is what makes it a
-  // reusable component in the spec rather than an inlined anonymous object.
   type Def = { properties?: Record<string, unknown>; required?: Array<string> }
 
   const defsOf = (schema: z.ZodType) => {
@@ -331,7 +311,6 @@ describe('openapi metadata', () => {
     expect(ref).toBe('#/$defs/VenueEvent')
     expect(defs.VenueEvent?.required).toContain('uri')
     expect(defs.VenueEvent?.required).not.toContain('description')
-    // The nested schemas come along as components of their own.
     expect(Object.keys(defs)).toEqual(
       expect.arrayContaining(['EventLocation', 'EventImage', 'EventMode']),
     )
@@ -356,10 +335,6 @@ describe('openapi metadata', () => {
 })
 
 describe('coerced inputs keep the keys their coercers set', () => {
-  // The app reads these by property, never by Object.keys, but the pipe is
-  // what makes an absent param come back as a present `undefined` — and the
-  // equivalence suite compares with toEqual, which forgives the difference.
-  // Asserted here so a schema that silently started dropping keys is caught.
   it('fills every filter key from an empty request', () => {
     expect(Object.keys(eventFiltersInputSchema.parse({})).sort()).toEqual([
       'artist',

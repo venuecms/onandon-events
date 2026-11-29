@@ -9,23 +9,13 @@ import {
 } from '../test/supabase-stack.ts'
 import type { SupabaseStack } from '../test/supabase-stack.ts'
 
-// The other half of schedule.test.ts. That one asserts what has to hold where
-// `pg_cron` and `pg_net` are missing — every store suite applies these
-// migrations to a PGlite that has neither. This one asserts the half only a
-// real Supabase Postgres can answer: that the extensions are there, that the
-// job is scheduled, and that when pg_cron runs it the API gets the request.
-//
-// `.stack.test.ts`, so `pnpm test` leaves it out and `pnpm test:stack` runs it.
-
 const REPO_ROOT = resolve(import.meta.dirname, '../../../..')
 
-/** A request the function made, as the API would have received it. */
 type Delivery = { method: string; url: string; authorization?: string }
 
 let stack: SupabaseStack
 let db: Client
 
-/** Vault names are unique, so set rather than create: a test may run twice. */
 async function putSecret(name: string, value: string): Promise<void> {
   await db.query(`delete from vault.secrets where name = $1`, [name])
   await db.query(`select vault.create_secret($1, $2)`, [value, name])
@@ -36,10 +26,6 @@ const clearSecrets = () =>
     `delete from vault.secrets where name in ('ingest_api_origin', 'ingest_cron_secret')`,
   )
 
-/**
- * Serves one request and reports it, so a test can see the URL the function
- * actually built rather than the one the migration meant to build.
- */
 async function standInApi(
   deliveries: Array<Delivery>,
 ): Promise<{ origin: string; close: () => void }> {
@@ -78,9 +64,7 @@ describe('the ingest schedule on a real supabase', () => {
   })
 
   afterAll(async () => {
-    // `finally`, because a `beforeAll` that failed before connecting leaves
-    // `db` unassigned and ending it throws — which would otherwise take the
-    // stack-stop with it and leave a Postgres running on the machine.
+    // `finally`: a failed beforeAll leaves `db` unassigned, and a throw here would skip the stack-stop.
     try {
       await db.end()
     } finally {
@@ -106,9 +90,6 @@ describe('the ingest schedule on a real supabase', () => {
     expect(rows[0].major).toBe(declared)
   })
 
-  // The migration enables the first two and Supabase pre-installs the third.
-  // If any of them stopped shipping, the schedule would be skipped by its own
-  // availability guard and the replay would quietly never run.
   it('has the extensions the schedule needs', async () => {
     const { rows } = await db.query<{ extname: string }>(
       `select extname from pg_extension
@@ -142,8 +123,6 @@ describe('the ingest schedule on a real supabase', () => {
     ])
   })
 
-  // pg_net answers asynchronously, so a request that went nowhere leaves no
-  // trace a human would look at. The raise is what cron.job_run_details shows.
   it('fails the job, loudly, until the vault secrets exist', async () => {
     await clearSecrets()
     await expect(
@@ -157,16 +136,6 @@ describe('the ingest schedule on a real supabase', () => {
     ).rejects.toThrow(/ingest_cron_secret is unset/)
   })
 
-  // The whole chain, end to end: pg_cron runs the command the migration
-  // scheduled, the function reads both secrets out of Vault, and pg_net
-  // delivers the GET with the bearer token. The job is the shipped one, with
-  // its own command, rescheduled to the minute so the test need not wait five
-  // — `db reset` puts the five-minute schedule back for the next run.
-  // DEPLOY.md asks for an origin with no trailing slash, and a secret is typed
-  // by hand. One slash too many makes the path `//api/cron/replay`, which this
-  // service answers with a redirect pg_net does not follow — and since pg_net
-  // reports asynchronously, the cron run is still recorded as succeeded. The
-  // ingest would simply stop, with every place a human looks saying it ran.
   it('calls the route whether or not the origin ends in a slash', async () => {
     const delivered: Array<Delivery> = []
     const api = await standInApi(delivered)

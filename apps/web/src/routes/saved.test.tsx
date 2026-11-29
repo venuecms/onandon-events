@@ -7,9 +7,6 @@ import type { FeedView } from '#/lib/curation/feed-view'
 import type { SavedPayload } from '#/lib/curation/types'
 import type { VenueEvent } from '#/lib/events/types'
 
-// The same stand-ins the login and welcome suites use for a route module: a
-// Link outside a RouterProvider throws on its first hook, and the route's own
-// options object is the component holder.
 vi.mock('@tanstack/react-router', () => ({
   createFileRoute: () => (opts: Record<string, unknown>) => opts,
   rootRouteId: '__root__',
@@ -27,18 +24,13 @@ vi.mock('@tanstack/react-router', () => ({
   } & ComponentProps<'a'>): ReactNode => <a href={to} {...rest} />,
 }))
 
-// The payload the body renders, standing in for the bookmark walk.
 let payload: SavedPayload
 vi.mock('@tanstack/react-query', () => ({
   useSuspenseQuery: () => ({ data: payload }),
 }))
-// Not for its own sake, but because the real module pulls the server functions
-// in behind it.
+// The real module pulls server functions in behind it.
 vi.mock('#/lib/curation/queries', () => ({ savedQuery: () => ({}) }))
 
-// The setting under test, as the account menu leaves it. Mocked rather than
-// written to `document.cookie`: there is no document here, and what this suite
-// is about is what the page does with the answer.
 let view: FeedView
 vi.mock('#/lib/curation/feed-view', () => ({
   useFeedView: () => ({ view, setView: vi.fn() }),
@@ -85,8 +77,6 @@ function saved(items: VenueEvent[]): SavedPayload {
   }
 }
 
-// Ascending by start with history at the front, which is the order composeSaved
-// hands over.
 const ITEMS = [
   event({ rkey: 'long-ago', name: 'Long ago', startsAt: at(-120) }),
   event({ rkey: 'soon', name: 'Coming up', startsAt: at(2) }),
@@ -112,8 +102,6 @@ describe('the Saved page', () => {
   })
 
   it('opens on what is coming in either shape', () => {
-    // composeSaved sorts ascending by start, so a viewer with any history would
-    // otherwise land on the oldest thing they ever saved.
     for (const shape of ['grid', 'list'] as const) {
       view = shape
       const html = renderToStaticMarkup(<Saved />)
@@ -129,9 +117,6 @@ describe('the Saved page', () => {
   })
 
   it('says which year a day in another one belongs to', () => {
-    // A saved list holds events from any year, and the gutter prints "10.9".
-    // The suffix is the whole of the clock this page hands down, and it was
-    // dropped once already, silently.
     view = 'list'
     payload = saved([
       event({ rkey: 'ages', name: 'Ages ago', startsAt: at(-400) }),
@@ -142,8 +127,6 @@ describe('the Saved page', () => {
   })
 
   it('keeps the note about what the list covers in either shape', () => {
-    // It sits in the row the calendar export shares, above whichever shape
-    // follows, and "every" is a claim the page has to keep making.
     for (const shape of ['grid', 'list'] as const) {
       view = shape
       const html = renderToStaticMarkup(<Saved />)
@@ -152,8 +135,6 @@ describe('the Saved page', () => {
   })
 
   it('shapes its stand-in to the same setting', () => {
-    // A card-grid placeholder that resolves into a text list is the shape swap
-    // the cookie behind the setting exists to prevent.
     expect(renderToStaticMarkup(<SavedPending />)).toContain(EVENT_GRID)
     view = 'list'
     expect(renderToStaticMarkup(<SavedPending />)).toContain(AGENDA_COLUMNS)

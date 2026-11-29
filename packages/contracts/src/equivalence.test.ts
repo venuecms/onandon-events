@@ -23,22 +23,8 @@ import {
 import { LEGACY_COERCERS } from './legacy.ts'
 import type { LegacyCoercerName } from './legacy.ts'
 
-// The coercers these schemas replaced were deliberately lenient, and nothing
-// about `?lat=52.5` arriving as a number rather than a string is inferable
-// from the schema alone. So every input below is run through both and the
-// outcomes compared, which is the only thing that makes replacing them safe.
-//
-// `expect` says what relationship is being asserted:
-//   'same'        — both produce a value, deep-equal.
-//   'both-reject' — both refuse the input. The messages are NOT compared: a
-//                   schema rejects with a ZodError where the coercer threw a
-//                   sentence, and no UI reads either (see venue-actions.tsx,
-//                   which mirrors the claim validation client-side precisely
-//                   so the server's wording stays on the server).
-//
-// Every input below falls into one of those two. There is no third 'the new
-// one is different here' bucket because nothing needed one — the only
-// behaviour change is the shared non-object rule asserted separately below.
+// Each input runs through the legacy coercer and the schema. 'both-reject'
+// does not compare messages: the schema raises a ZodError where the coercer threw.
 type Case = {
   name: string
   input: unknown
@@ -54,10 +40,6 @@ type Suite = {
 const DID = 'did:plc:7iza6de2dwap2sbkpav7c6c6'
 const DID2 = 'did:plc:oky5czdrnfjpqslsw2a5iclo'
 
-// Every schema rejects a non-object, where the coercers variously threw a
-// TypeError, threw their own sentence, or indexed into the value and produced
-// something degenerate. Shared because it is the same decision in all of
-// them — see ./schema.ts.
 const NON_OBJECTS: Array<{ name: string; input: unknown }> = [
   { name: 'null', input: null },
   { name: 'undefined', input: undefined },
@@ -84,8 +66,6 @@ const SUITES: Suite[] = [
         expect: 'same',
       },
       { name: 'drops empty strings', input: { q: '   ' }, expect: 'same' },
-      // The router parses search params with JSON.parse, so these are the
-      // shapes a real URL produces.
       { name: 'numeric q from JSON.parse', input: { q: 2026 }, expect: 'same' },
       { name: 'boolean q from JSON.parse', input: { q: true }, expect: 'same' },
       {
@@ -268,8 +248,6 @@ const SUITES: Suite[] = [
     schema: eventRefInputSchema,
     cases: [
       { name: 'strings', input: { did: DID, rkey: '3k2hq7x' }, expect: 'same' },
-      // String() rather than a type check, which the schema keeps: a client
-      // sending a numeric rkey addresses the record it meant to.
       { name: 'numeric rkey', input: { did: DID, rkey: 123 }, expect: 'same' },
       { name: 'missing fields stringify', input: {}, expect: 'same' },
       {
@@ -348,8 +326,6 @@ const SUITES: Suite[] = [
         input: { did: 7, rkey: 'r' },
         expect: 'both-reject',
       },
-      // A foreign namespace ref must not be silently rewritten as one of our
-      // own bare tokens.
       {
         name: 'namespaced status ref',
         input: {
@@ -430,8 +406,6 @@ const SUITES: Suite[] = [
     schema: venueRefInputSchema,
     cases: [
       { name: 'a did', input: { did: DID }, expect: 'same' },
-      // Unlike toAccountRef this one trims first, and the difference is
-      // load-bearing: these arrive from a route param.
       { name: 'an untrimmed did', input: { did: ` ${DID} ` }, expect: 'same' },
       {
         name: 'a handle',
@@ -597,7 +571,6 @@ const SUITES: Suite[] = [
         input: { did: DID, rkey: 'r' },
         expect: 'both-reject',
       },
-      // Truthiness is not a flag: 'false' would save.
       {
         name: 'string saved',
         input: { did: DID, rkey: 'r', saved: 'true' },
@@ -629,7 +602,6 @@ const SUITES: Suite[] = [
         input: { did: ` ${DID} `, following: true },
         expect: 'same',
       },
-      // Not a DID check: this coercer only required a non-empty string.
       {
         name: 'a handle',
         input: { did: 'alice.bsky.social', following: true },
@@ -823,7 +795,6 @@ const SUITES: Suite[] = [
         input: { handle: 'alice.bsky.social' },
         expect: 'same',
       },
-      // Not trimmed: resolution owns what a handle may look like.
       {
         name: 'an untrimmed handle',
         input: { handle: '  alice.bsky.social  ' },
@@ -836,7 +807,6 @@ const SUITES: Suite[] = [
         input: { handle: 'a.b', returnTo: '/events' },
         expect: 'same',
       },
-      // An unusable returnTo degrades rather than failing the sign-in.
       {
         name: 'a protocol-relative returnTo',
         input: { handle: 'a.b', returnTo: '//evil.example' },
@@ -913,8 +883,7 @@ describe.each(SUITES)('$coercer', ({ coercer, schema, cases }) => {
       })
       return
     }
-    // Spelled out rather than asserted separately, so a legacy throw on a
-    // 'same' row reports the input instead of an undefined comparison.
+    // One object, so a legacy throw on a 'same' row reports the input.
     expect({
       legacyAccepted: before.ok,
       schemaAccepted: after.success,
@@ -930,10 +899,6 @@ describe.each(SUITES)('$coercer', ({ coercer, schema, cases }) => {
   )
 })
 
-// Two inputs are not objects by design and so sit outside NON_OBJECTS above:
-// the earlier-feed cursor (the client asks for the second page with no
-// arguments) and the suggestions region (a device value that must never fail
-// the rail).
 describe('nullish-tolerant inputs', () => {
   const cases: Array<{ name: string; input: unknown }> = [
     { name: 'undefined', input: undefined },

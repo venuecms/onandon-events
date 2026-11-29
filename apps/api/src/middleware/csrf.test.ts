@@ -29,8 +29,6 @@ describe('csrfProtection', () => {
     expect(response.status).toBe(200)
   })
 
-  // The front end will be on another origin calling with credentials, so
-  // same-origin — what apps/web's middleware demanded — is the wrong test.
   it('lets an allowlisted cross-origin mutation through', async () => {
     const response = await post({
       cookie: SESSION,
@@ -51,8 +49,6 @@ describe('csrfProtection', () => {
     expect(await response.json()).toMatchObject({ code: 'forbidden' })
   })
 
-  // The attack the check exists for: a form post from a page that cannot read
-  // the response, so it never sets Origin by choice but the browser does.
   it('fails closed when a cookie-bearing mutation names no origin at all', async () => {
     expect((await post({ cookie: SESSION })).status).toBe(403)
   })
@@ -88,9 +84,6 @@ describe('csrfProtection', () => {
     expect(response.status).toBe(200)
   })
 
-  // Behind a proxy that terminates TLS the request reaching the process is
-  // plain http; trusting its own scheme would reject every same-origin
-  // mutation the browser labels https.
   it('reads its own origin through x-forwarded-proto', async () => {
     const response = await app([]).request('http://api.example/thing', {
       method: 'POST',
@@ -104,9 +97,6 @@ describe('csrfProtection', () => {
     expect(response.status).toBe(200)
   })
 
-  // No cookie means no ambient authority to borrow. `/api/cron/replay`
-  // (bearer) and anything a third party calls land here, which is why neither
-  // needs an exemption list.
   it('leaves a mutation carrying no session cookie alone', async () => {
     expect((await post({})).status).toBe(200)
     expect(

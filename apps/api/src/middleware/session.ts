@@ -18,16 +18,8 @@ const DEFAULT_READERS: SessionReaders = {
 }
 
 /**
- * Puts the viewer on `c.var`, lazily.
- *
- * Anonymous is a value, never a throw: a public read runs the same code path
- * as a signed-in one and gets null. A failure inside the session store is also
- * null — the viewer reads as signed out until it recovers, rather than every
- * page 500ing — and is logged, since it is otherwise invisible.
- *
- * Core hands back the `Set-Cookie` it owes (the teardown that clears
- * `atoll_sid` when the atproto grant is provably gone); it is applied after
- * the handler, so a request that never read the session never writes one.
+ * Lazy. Anonymous and a failing session store both read as null (the failure is logged). Core's
+ * Set-Cookie is applied after the handler, so a request that never read the session writes none.
  */
 export function sessionMiddleware(readers: SessionReaders = DEFAULT_READERS) {
   return createMiddleware<ApiEnv>(async (c, next) => {
@@ -38,13 +30,10 @@ export function sessionMiddleware(readers: SessionReaders = DEFAULT_READERS) {
 
     c.set('sessionRead', () => read)
 
-    // One lookup behind both readers, so a handler that wants the failure and
-    // one that wants null never pay for two restores.
+    // One restore shared by both readers.
     const restore = () => {
       read = true
-      // Started inside a promise, not called bare: a reader that throws
-      // synchronously would otherwise escape the `.catch` below and 500 a
-      // request the lenient contract promises to answer null.
+      // Inside a promise so a synchronous throw still reaches the `.catch` below.
       viewer ??= (async () => readers.readSession(c.req.raw))().then(
         (result) => {
           if (result.setCookie) setCookie = result.setCookie
@@ -76,12 +65,8 @@ export function sessionMiddleware(readers: SessionReaders = DEFAULT_READERS) {
 
     await next()
 
-    // Settled first: a handler that calls `viewer()` without awaiting it — to
-    // start the lookup beside another read, or by forgetting — would otherwise
-    // have the teardown cookie assigned after this line and dropped, leaving
-    // the browser re-presenting a sid that no longer resolves. The `catch` is
-    // what keeps a lookup only `viewerOrThrow` touched from reaching the
-    // process as an unhandled rejection; the handler has already seen it.
+    // Settled first so the teardown cookie from an unawaited `viewer()` is not dropped; the catch keeps a lookup
+    // only `viewerOrThrow` touched from becoming an unhandled rejection.
     await viewer?.catch(() => undefined)
     await user
 

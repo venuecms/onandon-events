@@ -1,11 +1,7 @@
 import { atUri, parseAtUri } from '../events/parse.ts'
 import { isObject } from '../utils.ts'
 
-// The strongRef a post's embed quotes, if any. Both record embeds count:
-// app.bsky.embed.record carries the ref directly, recordWithMedia nests it
-// one level down. Everything here is synchronous string work on the commit
-// payload — this is the socket-side filter the posts firehose volume rides
-// on, so it must decide without any store read.
+// Synchronous on purpose: the posts firehose filters on this without any store read.
 export function quotedRecordUri(
   record: Record<string, unknown>,
 ): string | null {
@@ -26,16 +22,12 @@ export function quotedRecordUri(
 }
 
 export type QuotedEventPost = {
-  // The quoted event's at:// uri, normalized through parse/atUri so it
-  // matches the store's keys.
+  // Normalized through atUri so it matches the store's keys.
   eventUri: string
   text: string
   createdAt: string
 }
 
-// A post commit's event reference, or null when the post is not about one
-// of our events: no embed, a non-record embed, or a quoted record outside
-// the configured event collections.
 export function quotedEventPost(
   record: Record<string, unknown>,
   collections: ReadonlySet<string>,

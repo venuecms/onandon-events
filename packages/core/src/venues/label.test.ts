@@ -33,12 +33,6 @@ function makeEvent(venue?: string): VenueEvent {
   }
 }
 
-// The one store-backed seam the resolution order depends on: which URIs each
-// repo published, faked off a list of events so a test still just says "this
-// repo published these", and asserted on to pin the number of order-index
-// reads a batch costs. The event bodies also go into the memory store,
-// because the name derivation reads them for real — the URIs are what the
-// gate and the name share, which is why there is one seam and not two.
 async function deps(profile: ActorProfile | null, events: VenueEvent[]) {
   await upsertEvents(events)
   const byDid = new Map<string, string[]>()
@@ -52,10 +46,6 @@ async function deps(profile: ActorProfile | null, events: VenueEvent[]) {
   }
 }
 
-// The store is Postgres, so the fixtures need a real one; the horizon is
-// widened past their dates because this suite is about label resolution, not
-// retention. The label memo is process-global and has to go between tests
-// either way.
 usePgStore({ maxAgeDays: 36_500 })
 
 beforeEach(() => {
@@ -64,8 +54,6 @@ beforeEach(() => {
 
 describe('loadVenueLabel', () => {
   it('labels an aggregator by its own identity, not one of its events', async () => {
-    // The VEN-844 case: one DID republishing several venues' events. The label
-    // has to describe the DID, because that is where the link goes.
     const label = await loadVenueLabel(
       DID,
       await deps({ displayName: 'Chicago Shows', handle: 'chi.events' }, [
@@ -99,17 +87,12 @@ describe('loadVenueLabel', () => {
   })
 
   it('returns null when nothing but the DID identifies the repo', async () => {
-    // A bare DID is an identifier, not a label — callers render their own
-    // generic wording instead of a 32-character link.
     expect(
       await loadVenueLabel(DID, await deps(null, [makeEvent()])),
     ).toBeNull()
   })
 
   it('refuses to look up a DID this app knows nothing about', async () => {
-    // No presence and no indexed events is the same gate fetchVenueProfile
-    // applies: without it this would answer appview profile lookups for any
-    // DID a caller cares to name.
     const collaborators = await deps({ displayName: 'Somebody' }, [])
     expect(await loadVenueLabel(DID, collaborators)).toBeNull()
     expect(collaborators.fetchProfile).not.toHaveBeenCalled()
@@ -147,8 +130,6 @@ describe('loadVenueLabel', () => {
   })
 
   it('memoises a resolution so a hover sweep resolves each publisher once', async () => {
-    // The router preloads on hover, so without this a 24-card feed would fire
-    // 24 appview requests and 24 index hauls.
     const collaborators = {
       ...(await deps({ handle: 'chi.events' }, [
         makeEvent('Empty Bottle'),
@@ -167,7 +148,6 @@ describe('loadVenueLabel', () => {
     expect(await loadVenueLabel(DID, unknown)).toBeNull()
     expect(await loadVenueLabel(DID, unknown)).toBeNull()
     expect(unknown.loadEventUris).toHaveBeenCalledTimes(1)
-    // Five minutes on, a venue that has since claimed a presence gets named.
     await setVenuePresence(
       DID,
       JSON.stringify({
@@ -212,14 +192,9 @@ describe('loadVenueLabels', () => {
     const labels = await loadVenueLabels([DID, OTHER, DID], collaborators)
     expect(labels.get(DID)).toBe('OHM Berlin')
     expect(labels.get(OTHER)).toBe('chi.events')
-    // The claimed DID never reaches the profile fetch or the index read; the
-    // rest go in one deduped batch, and the index is read once for both the
-    // known-venue gate and the event-derived names.
     expect(fetchProfiles).toHaveBeenCalledTimes(1)
     expect(fetchProfiles).toHaveBeenCalledWith([OTHER])
     expect(collaborators.loadEventUris).toHaveBeenCalledTimes(1)
-    // Capped: existence needs one URI and the name derivation gives up above
-    // the cap, so an aggregator's whole list is never materialised.
     expect(collaborators.loadEventUris).toHaveBeenCalledWith([OTHER], {
       perDidLimit: VENUE_NAME_SCAN_CAP,
     })
@@ -232,10 +207,8 @@ describe('loadVenueLabels', () => {
       ...collaborators,
       nowMs: 1_000,
     })
-    // No presence, no events: gated to null, and getProfiles never fires.
     expect(first.get(DID)).toBeNull()
     expect(fetchProfiles).not.toHaveBeenCalled()
-    // The null is memoised where loadVenueLabel will find it.
     expect(
       await loadVenueLabel(DID, { ...collaborators, nowMs: 2_000 }),
     ).toBeNull()
@@ -244,11 +217,6 @@ describe('loadVenueLabels', () => {
 })
 
 describe('venueEventNames', () => {
-  // Deciding the name exactly means reading every event the repo published,
-  // which for an aggregator is its whole history — the read VEN-862 took off
-  // the venue page. Above the cap the repo names no single venue, which is
-  // already the answer for an aggregator; deriving one from a sample would
-  // title the page after whichever venue the sample happened to contain.
   function venueEvent(rkey: string, venue: string): VenueEvent {
     return {
       ...makeEvent(venue),
@@ -257,8 +225,6 @@ describe('venueEventNames', () => {
     }
   }
 
-  // Through the real order-index read, so the URIs the cap is applied to are
-  // the ones the store actually holds.
   async function nameOf(did: string): Promise<string | null> {
     const names = await venueEventNames(await loadEventUrisByDids([did]))
     return names.get(did) ?? null
@@ -292,8 +258,6 @@ describe('venueEventNames', () => {
   })
 
   it('reports a name per repo in one batch, aggregators included', async () => {
-    // The packs-screen shape: several repos resolved together, each decided
-    // from its own events.
     const other = 'did:plc:other'
     await upsertEvents([
       venueEvent('a', 'OHM'),
@@ -317,10 +281,6 @@ describe('venueEventNames', () => {
 })
 
 describe('venueEventIdentities', () => {
-  // The venue page's whole event-implied identity — name, site, address —
-  // from one store read. Through the real store deliberately: the site is
-  // derived from the record's `uris`, which live only in the payload jsonb,
-  // so this is the test that the field survives the write/read round trip.
   it('derives name, site, and address a repo agrees on', async () => {
     const corner = {
       name: 'larrys corner',
@@ -337,7 +297,6 @@ describe('venueEventIdentities', () => {
         locations: [corner],
         uris: [
           { uri: `https://larryscorner.nu/events/${rkey}`, name: 'Event page' },
-          // An outside link narrows nothing as long as the page links agree.
           ...(rkey === 'b'
             ? [{ uri: 'https://billetto.se/e/1', name: 'Tickets' }]
             : []),
@@ -362,11 +321,6 @@ describe('venueEventIdentities', () => {
   })
 
   it('tolerates a legacy payload whose uris is not an array', async () => {
-    // The 'older writers, manual repairs' case normalizeStoredEvent exists
-    // for: a stored `"uris": null` is a jsonb value a bare coalesce passes
-    // through, and this derivation iterates the field. The read's
-    // jsonb_typeof guard must fold it to [] — site null, page intact —
-    // rather than let the venue page 500 over one poisoned row.
     await upsertEvents([makeEvent('OHM')])
     const db = await getDb()
     if (!db) throw new Error('store fixture provided no db')

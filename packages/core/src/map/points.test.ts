@@ -82,16 +82,12 @@ describe('toMapPoints', () => {
   })
 
   it('takes coordinates from a sibling location entry', () => {
-    // Venue name and coordinates routinely live in separate location
-    // entries of the same record.
     const [point] = toMapPoints([berghain])
     expect(point.lat).toBe(52.5111)
     expect(point.venue).toBe('Berghain, Berlin, DE')
   })
 
   it('rejects coordinates outside the WGS84 range', () => {
-    // maplibre throws on an out-of-range latitude, which would take the
-    // whole map down with it — one bad record must not do that.
     const bogus = makeEvent({
       rkey: 'bogus',
       locations: [{ latitude: '952.5', longitude: '13.4' }],
@@ -104,8 +100,6 @@ describe('toMapPoints', () => {
   })
 
   it('keeps the null island out of the map', () => {
-    // 0,0 is overwhelmingly a missing-coordinate sentinel, not the Gulf of
-    // Guinea; plotting it drags fitBounds across the Atlantic.
     const nullIsland = makeEvent({
       rkey: 'zero',
       locations: [{ latitude: '0', longitude: '0' }],
@@ -114,9 +108,6 @@ describe('toMapPoints', () => {
   })
 
   it('plots the coordinate nearest the geo filter, not the first one', () => {
-    // The geo filter admits an event when ANY of its locations is in range.
-    // Pinning the first one would put this event in Stockholm for a search
-    // centred on Berlin, and drag the camera there with it.
     const twoVenues = makeEvent({
       rkey: 'tour',
       name: 'Tour Date',
@@ -132,8 +123,6 @@ describe('toMapPoints', () => {
   })
 
   it('names the venue the pin stands on, not the event-wide first one', () => {
-    // The card heading and the marker's accessible name both read this, so a
-    // Berlin pin captioned "Fylkingen, Stockholm" is wrong twice over.
     const twoVenues = makeEvent({
       rkey: 'tour',
       locations: [
@@ -157,8 +146,6 @@ describe('toMapPoints', () => {
   })
 
   it('falls back to the event label when the matched entry is unnamed', () => {
-    // Coordinates routinely sit in an entry of their own with no name; the
-    // pin still has to be captioned.
     expect(toMapPoints([berghain])[0].venue).toBe('Berghain, Berlin, DE')
   })
 
@@ -180,8 +167,6 @@ describe('toMapPins', () => {
   })
 
   it('keeps pins in feed order of first appearance', () => {
-    // The caller hands over the feed's own ordering (soonest first), so a
-    // pin's position is its first event's position.
     const pins = toMapPins(toMapPoints([stockholm, berghain]))
     expect(pins.map((p) => p.events[0].rkey)).toEqual(['sthlm', 'berghain'])
   })
@@ -197,9 +182,6 @@ describe('toMapPins', () => {
   })
 
   it('merges one venue geocoded two slightly different ways', () => {
-    // Real case: c-base in Berlin is published both from a street address
-    // and from a point, a few metres apart. Two pins that close overlap on
-    // screen and the lower one can never be clicked.
     const otherGeocoder = makeEvent({
       rkey: 'other-geocoder',
       locations: [{ latitude: '52.51113', longitude: '13.44324' }],
@@ -235,10 +217,6 @@ describe('toMapEventsPayload', () => {
   })
 
   it('passes the store-wide mode set through, not one from the matches', () => {
-    // With mode=virtual applied, the matches hold only virtual events. Modes
-    // derived from them would collapse the picker to the one already
-    // selected, so the payload carries the index-wide set the feed also
-    // reads (loadModes) and never recomputes it from the matches.
     expect(
       toMapEventsPayload([online], {
         total: 2,

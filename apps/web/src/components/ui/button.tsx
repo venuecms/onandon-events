@@ -25,16 +25,8 @@ const buttonVariants = cva(
         xs: "h-6 gap-1 rounded-md px-2 text-xs has-[>svg]:px-1.5 [&_svg:not([class*='size-'])]:size-3",
         sm: 'h-8 gap-1.5 rounded-md px-3 has-[>svg]:px-2.5',
         lg: 'h-10 rounded-md px-6 has-[>svg]:px-4',
-        // The Event Page frame's control pills (VEN-1044): round where the
-        // Riso ladder squares everything else (see the radius comment in
-        // styles.css), with its own has-[>svg] padding — a plain px-4
-        // override from a caller would lose to sm's has-[>svg]:px-2.5 on
-        // specificity.
-        //
-        // 2rem, not the 2.25rem this shipped with (VEN-1046). The height
-        // lives on the size and not on the RSVP trigger that prompted the
-        // change, because follow, save and RSVP are one row in the frame:
-        // shortening the dropdown alone would step the row.
+        // Its own has-[>svg] padding: a caller's px-4 would lose to sm's has-[>svg]:px-2.5.
+        // Follow, save and RSVP share this height in one row.
         pill: 'h-8 rounded-full px-4 has-[>svg]:px-4',
         icon: 'size-9',
         'icon-xs': "size-6 rounded-md [&_svg:not([class*='size-'])]:size-3",

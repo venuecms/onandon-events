@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { storedLocationCookieOf } from './stored-location'
 
-// The whole of what the server branch decides, now that it reads the request's
-// own header rather than a framework's cookie helper (VEN-1109). Raw, because
-// this is also the snapshot the store hook compares by value.
 describe('storedLocationCookieOf', () => {
   function request(cookie?: string) {
     return new Request('https://events.onandon.cc/', {

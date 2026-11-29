@@ -56,10 +56,7 @@ describe('createPerlin2', () => {
 
   it('is zero on the lattice and smooth off it', () => {
     const noise = createPerlin2(5)
-    // Classic Perlin: every integer corner has value 0 by construction.
     expect(noise(3, 7)).toBe(0)
-    // Smoothness is the property the cloud field depends on: a small step
-    // cannot jump the field. The fade curve bounds a 0.01 step under 0.05.
     for (let i = 0; i < 500; i++) {
       const x = i * 0.173 + 0.005
       const y = i * 0.089 + 0.005

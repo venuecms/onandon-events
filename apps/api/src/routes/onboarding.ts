@@ -46,10 +46,7 @@ export const onboardingHandler: RouteHandler<
   ApiEnv
 > = async (c) => {
   const catalog = await loadOnboardingCatalog()
-  // The predicate the cache entry keeps on, because the two windows answer the
-  // same question: a cold index is one ingestion may fill seconds from now,
-  // and the edge would hold "no packs, no interests" for longer than the store
-  // window refuses to.
+  // A cold index may fill seconds from now; the edge must not hold "no packs" longer than the store window does.
   if (worthKeeping(catalog)) c.var.cachePublicly()
   return c.json(catalog, 200)
 }
@@ -61,11 +58,7 @@ export const followSuggestionsRoute = createRoute({
   security: PUBLIC,
   summary: 'Venue accounts worth following, nearest first',
   middleware: [publicCache()] as const,
-  // Flat `lat`/`lng`/`city`, not the server fn's nested region: a query string
-  // has no encoding for an object that an OpenAPI parameter also agrees on.
-  // Coordinates that do not describe a place are no region rather than a bad
-  // request, so there is no 400 to document — this reads a public rail, and a
-  // stale device value must not fail the page.
+  // Flat `lat`/`lng`/`city`: a query string can't carry the nested region. A meaningless coordinate is no region, not a 400.
   request: { query: followSuggestionsQueryInputSchema },
   responses: {
     200: {
@@ -76,10 +69,7 @@ export const followSuggestionsRoute = createRoute({
   },
 })
 
-// The ranked list is the same for every viewer, which is what makes it
-// shareable; who it is filtered for — the viewer's follows, the DID that
-// scatters the unmeasured tail, the region saved to their account — stays out
-// of it, and out of any cache.
+// The ranked list is the same for every viewer; filtering it for one happens client-side, outside any cache.
 export const followSuggestionsHandler: RouteHandler<
   typeof followSuggestionsRoute,
   ApiEnv
@@ -93,10 +83,7 @@ export const followSuggestionsHandler: RouteHandler<
       keep: (found) => found.length > 0,
       fetch: () => loadFollowCandidateRows(near, FOLLOW_CANDIDATE_CAP),
     })
-    // No follow list to skip and no viewer DID to scatter by — which is
-    // exactly the ranking a signed-out viewer already gets. The wider pool is
-    // the consequence: a client that subtracts its own follows from these rows
-    // needs more of them than one the server had already filtered.
+    // The signed-out ranking; the pool is wider because the client subtracts its own follows.
     const ranked = rankFollowCandidates(
       candidates,
       [],
@@ -115,13 +102,10 @@ export const followSuggestionsHandler: RouteHandler<
       avatar: profiles.get(did)?.avatar ?? null,
       city,
     }))
-    // Same rule as the rest: a rail with rows in it is worth holding, a rail
-    // the store could not fill is not.
     if (suggestions.length > 0) c.var.cachePublicly()
     return c.json({ suggestions, degraded: false }, 200)
   } catch (error) {
-    // Degrading rather than failing: the rail is one panel of a page that
-    // works without it.
+    // Degrades: the page works without the rail.
     console.error('follow suggestions failed', error)
     return c.json({ suggestions: [], degraded: true }, 200)
   }

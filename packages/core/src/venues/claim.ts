@@ -3,10 +3,7 @@ import { VENUE_PROFILE_COLLECTION, VENUE_PROFILE_RKEY } from './types.ts'
 import type { AtprotoSession } from '../atproto/session.ts'
 import type { VenuePresence, VenuePresenceRecord } from './types.ts'
 
-// Claiming a venue is the venue account writing its own presence record —
-// the caller has already verified the session IS the venue DID. The fixed
-// rkey makes a re-claim a putRecord upsert, so editing the presence later
-// can never accumulate duplicate records.
+// The caller must already have verified the session IS the venue DID.
 export async function claimVenue(
   session: AtprotoSession,
   presence: VenuePresence,

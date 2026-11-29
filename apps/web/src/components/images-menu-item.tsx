@@ -4,10 +4,6 @@ import { useFeedView } from '#/lib/curation/feed-view'
 import { useTranslate } from '#/lib/i18n/context'
 import { cn } from '#/lib/utils'
 
-// The Images row of the account menu: on, every event surface draws its card
-// grid; off, each one falls back to the Saved page's agenda list. In the menu
-// rather than on a feed heading because it governs every card on the site, not
-// one feed's layout.
 export function ImagesMenuItem() {
   const t = useTranslate()
   const switchId = useId()

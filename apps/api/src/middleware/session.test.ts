@@ -64,8 +64,6 @@ describe('sessionMiddleware', () => {
     expect(await response.json()).toEqual({ viewer: null })
   })
 
-  // A broken session store must not 500 a page; the viewer just reads as
-  // signed out until it recovers.
   it('answers null when the session store throws, and says so in the log', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const app = appWith(
@@ -84,8 +82,6 @@ describe('sessionMiddleware', () => {
     expect(error).toHaveBeenCalled()
   })
 
-  // Core clears `atoll_sid` when the atproto grant is provably gone; a caller
-  // that drops the header leaves the browser re-presenting a dead sid.
   it('applies the Set-Cookie core hands back', async () => {
     const app = appWith(
       readers({
@@ -105,8 +101,6 @@ describe('sessionMiddleware', () => {
     )
   })
 
-  // A handler may start the lookup beside another read and never await it —
-  // or simply forget. The teardown cookie must survive either.
   it('applies the Set-Cookie even when the handler never awaited the read', async () => {
     const app = appWith(
       readers({

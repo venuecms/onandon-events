@@ -1,10 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createApp } from '../app.ts'
 
-// The proxy's own behaviour — upstream headers, timeouts, what it forwards and
-// what it refuses — is asserted in @onandon/events-core/media/proxy. What this covers is
-// the wiring: that the greedy path reaches it intact, under both methods, and
-// that nothing in the middleware chain rewrites the bytes on the way out.
+// The proxy's behaviour is tested in core; this covers the wiring.
 
 function proxySpy(response = new Response('bytes')) {
   return vi.fn(async (request: Request) => {
@@ -79,8 +76,7 @@ describe('/api/v2/media/*', () => {
     expect(response.status).toBe(404)
   })
 
-  // Through the real proxy, because what refuses this is its path rule rather
-  // than the router: Hono's trailing wildcard matches the bare prefix too.
+  // Hono's trailing wildcard matches the bare prefix too, so the proxy's path rule is what refuses this.
   it('refuses a request that names no image', async () => {
     const response = await createApp().request('/api/v2/media')
 

@@ -21,9 +21,6 @@ import {
 import type { DbClient, DbRow } from './schema.ts'
 import type { VenueEvent } from '../events/types.ts'
 
-// The SQL write path against a real (WASM) Postgres — the exact statements
-// production runs, including the generated tsvector the reads will search.
-
 let lite: PGlite
 let db: DbClient
 
@@ -90,16 +87,12 @@ describe('pgUpsertEvents', () => {
       did: DID,
       collection: TEST_EVENT_COLLECTION,
       rkey: 'rk1',
-      // The cid column is the recovered-only sidecar; the inline cid travels
-      // in the payload (see the cid test below).
       cid: null,
       name: 'Organ Recital',
       mode: 'inperson',
       status: 'scheduled',
       source: 'atproto',
     })
-    // Facet identities are lowercased and deduped; geo cells come from
-    // geoCellsOf over the coordinate-bearing locations.
     expect(row?.tags).toEqual(['ambient', 'drone'])
     expect(row?.artist_names).toEqual(['kali malone'])
     expect(row?.geo_cells).toEqual(['145:193'])
@@ -109,7 +102,6 @@ describe('pgUpsertEvents', () => {
     expect(new Date(row?.ends_at as string).toISOString()).toBe(
       '2026-11-05T23:00:00.000Z',
     )
-    // The payload round-trips as the full VenueEvent.
     expect((row?.payload as VenueEvent).name).toBe('Organ Recital')
   })
 
@@ -120,13 +112,8 @@ describe('pgUpsertEvents', () => {
         locations: [{ locality: 'Malmö' }],
       }),
     ])
-    // Description tokens are back in the haystack (gone from redis since
-    // VEN-971)…
     expect(await searchUris('cathedral')).toEqual([uriOf('rk1')])
-    // …prefix search works through the tsvector…
     expect(await searchUris('cathe:*')).toEqual([uriOf('rk1')])
-    // …and "malmo finds Malmö" holds because the haystack is fold-normalized
-    // app-side before the tsvector sees it.
     expect(await searchUris('malmo')).toEqual([uriOf('rk1')])
     expect(await searchUris('rlin:*')).toEqual([])
   })
@@ -146,10 +133,6 @@ describe('pgUpsertEvents', () => {
   })
 
   it('keeps the cid column as a recovered-only sidecar, inline winning at read', async () => {
-    // The column mirrors the redis cidKey: only pgSetEventCid writes it, the
-    // latest recovery winning, and record upserts never touch it — the
-    // record's own inline cid travels in the payload and beats the column at
-    // read time.
     const effectiveCid = async () => {
       const { rows } = await db.query<{ cid: string | null }>(
         `select coalesce(payload->>'cid', cid) as cid from events where uri = $1`,
@@ -160,28 +143,19 @@ describe('pgUpsertEvents', () => {
     await pgUpsertEvents(db, [makeEvent({ cid: 'bafyinline' })])
     expect((await eventRow(uriOf('rk1')))?.cid).toBeNull()
     expect(await effectiveCid()).toBe('bafyinline')
-    // The record re-publishes without an inline cid; a later recovery fills
-    // the gap and the read serves the recovered value, not the stale inline.
     await pgUpsertEvents(db, [makeEvent()])
     expect(await effectiveCid()).toBeNull()
     await pgSetEventCid(db, uriOf('rk1'), 'bafyrecovered')
     expect(await effectiveCid()).toBe('bafyrecovered')
-    // A newer recovery overwrites an older one (redis cidKey semantics)…
     await pgSetEventCid(db, uriOf('rk1'), 'bafynewer')
     expect(await effectiveCid()).toBe('bafynewer')
-    // …a re-ingest leaves the recovery in place…
     await pgUpsertEvents(db, [makeEvent({ name: 'Updated' })])
     expect(await effectiveCid()).toBe('bafynewer')
-    // …and an inline cid coming back wins at read without erasing it.
     await pgUpsertEvents(db, [makeEvent({ cid: 'bafyinline2' })])
     expect(await effectiveCid()).toBe('bafyinline2')
   })
 
   it('skips unkeyable uris and dedupes the batch on the conflict key', async () => {
-    // Two malformed URIs sharing (did, rkey) must not collapse onto one pg
-    // row — they are skipped outright — and a same-key duplicate within one
-    // batch must not kill the statement ("ON CONFLICT cannot affect row a
-    // second time"): last write wins instead.
     await pgUpsertEvents(db, [
       makeEvent({ uri: 'https://not-atproto/one' }),
       makeEvent({ uri: 'https://not-atproto/two' }),
@@ -204,10 +178,6 @@ describe('pgUpsertEvents', () => {
   })
 
   it('stores expanded-year timestamps as null instead of wedging the chunk', async () => {
-    // JS Date.parse accepts ISO expanded years ('+010000-…'), but
-    // toISOString renders them in the expanded form Postgres rejects — one
-    // such record must read as undated, not fail its whole batch (and hold
-    // the repo's rev back) deterministically on every retry.
     await pgUpsertEvents(db, [
       makeEvent({
         startsAt: '+010000-01-01T00:00:00.000Z',
@@ -230,9 +200,6 @@ describe('pgUpsertEvents', () => {
       }),
     ])
     const row = await eventRow(uriOf('rk1'))
-    // Deduped across locations, one entry per locationText field, and
-    // 'Malmö' folded to 'malmö' by toLowerCase — the fold SQL lower()
-    // cannot promise under a C-style locale.
     expect(row?.locations_text).toEqual(['sankt johannes', 'malmö'])
   })
 
@@ -243,8 +210,6 @@ describe('pgUpsertEvents', () => {
       { artists: [{ name: 'Kali Malone', order: 0 }] },
     )
     await pgUpsertEvents(db, [makeEvent()])
-    // "kali" exists only in the sidecar; the joined haystack still matches —
-    // the gap the redis prefix index could never close.
     expect(await searchUris('kali')).toEqual([uriOf('rk1')])
   })
 })
@@ -293,10 +258,6 @@ describe('pgUpsertExtras / pgDeleteExtras', () => {
   })
 
   it('an identical re-credit still heals a drifted joined haystack', async () => {
-    // The refresh is guarded on the *value* being wrong, never on whether
-    // the sidecar changed — a change-gate would leave race-drifted rows
-    // broken forever, since the natural repair is exactly a re-walk writing
-    // the same sidecar again.
     await pgUpsertEvents(db, [makeEvent()])
     const credit = { artists: [{ name: 'Kali Malone', order: 0 }] }
     await pgUpsertExtras(db, { did: DID, rkey: 'rk1' }, credit)
@@ -310,10 +271,6 @@ describe('pgUpsertExtras / pgDeleteExtras', () => {
   })
 
   it('strips NULs and caps oversized haystacks instead of failing the batch', async () => {
-    // Postgres rejects U+0000 in text and jsonb outright, and the generated
-    // tsvector errors past 1MiB — and a deterministic statement error would
-    // wedge the same window/chunk on every retry. Hostile strings must cost
-    // precision on their own event, never the batch.
     const hugeDescription = Array.from(
       { length: 70_000 },
       (_unused, i) => `tok${i.toString(36)}`,
@@ -327,10 +284,7 @@ describe('pgUpsertExtras / pgDeleteExtras', () => {
       makeEvent({
         rkey: 'rk2',
         uri: uriOf('rk2'),
-        // The literal 7 characters \u0000 (backslash, u, four zeros): its
-        // serialization CONTAINS the escape of an actual NUL, so a strip
-        // applied to the serialized JSON would truncate it to a bare
-        // backslash and break the payload parameter.
+        // Literal backslash-u0000 text, not a NUL: must round-trip unmangled.
         description: 'literal \\u0000 escape',
       }),
     ])
@@ -338,10 +292,7 @@ describe('pgUpsertExtras / pgDeleteExtras', () => {
     expect(row?.name).toBe('NulName')
     expect(row?.tags).toEqual(['ambient'])
     expect((row?.payload as VenueEvent).name).toBe('NulName')
-    // Early tokens survive the cap and search still answers.
     expect(await searchUris('tok0')).toEqual([uriOf('rk1')])
-    // The batch-mate was untouched by its neighbor's hostility, and its
-    // literal backslash-u0000 text round-tripped unmangled.
     const mate = await eventRow(uriOf('rk2'))
     expect((mate?.payload as VenueEvent).description).toBe(
       'literal \\u0000 escape',
@@ -349,9 +300,6 @@ describe('pgUpsertExtras / pgDeleteExtras', () => {
   })
 
   it('stores a venue name of nothing but NULs as no venue at all', async () => {
-    // Postgres rejects U+0000 and the writers strip it, so a name made of
-    // them strips to '' — the one value the column must never hold, since
-    // every reader treats null as "this event names no venue".
     await pgUpsertEvents(db, [makeEvent()])
     await pgUpsertExtras(
       db,
@@ -405,7 +353,6 @@ describe('pgDeleteEvent', () => {
     await pgDeleteEvent(db, uriOf('rk1'))
     const kept = await db.query(`select 1 from event_extras`)
     expect(kept.rows).toHaveLength(1)
-    // The last twin takes the sidecar with it.
     await pgDeleteEvent(db, uriOf('rk1', twin))
     const gone = await db.query(`select 1 from event_extras`)
     expect(gone.rows).toEqual([])
@@ -416,11 +363,6 @@ describe('pgDeleteEvent', () => {
   })
 
   it('reclaims a sidecar even when the event row never reached Postgres', async () => {
-    // Stage-2 window: redis holds events pg lacks (rev-skipped repos are not
-    // re-walked), while extras commits mirror unconditionally. A replayed
-    // event delete must still take the orphan sidecar with it, or a future
-    // same-rkey event would be credited with artists the redis store no
-    // longer serves.
     await pgUpsertExtras(
       db,
       { did: DID, rkey: 'rk1' },
@@ -433,7 +375,6 @@ describe('pgDeleteEvent', () => {
 })
 
 describe('pgTrimEvents', () => {
-  // Fixed horizon, so each fixture's side of it is legible in its dates.
   const CUTOFF = Date.parse('2026-10-02T00:00:00.000Z')
 
   async function remainingUris(): Promise<string[]> {
@@ -454,15 +395,11 @@ describe('pgTrimEvents', () => {
     await pgUpsertEvents(db, [
       makeEvent({ rkey: 'aged', startsAt: '2026-09-01T20:00:00.000Z' }),
       makeEvent({ rkey: 'live', startsAt: '2026-11-05T20:00:00.000Z' }),
-      // greatest(ends_at, starts_at): a long event that started before the
-      // cutoff but is still running stays — the clock the redis trim and
-      // every pg reader's horizonClause share.
       makeEvent({
         rkey: 'running',
         startsAt: '2026-09-01T20:00:00.000Z',
         endsAt: '2026-11-10T00:00:00.000Z',
       }),
-      // Undated events age by createdAt…
       makeEvent({
         rkey: 'undated-aged',
         startsAt: undefined,
@@ -473,8 +410,6 @@ describe('pgTrimEvents', () => {
         startsAt: undefined,
         createdAt: '2026-10-20T00:00:00.000Z',
       }),
-      // …and a row with no parseable time at all scores the epoch (oldest),
-      // matching orderScore's 0 — behind any real horizon.
       makeEvent({ rkey: 'timeless', startsAt: undefined, createdAt: 'junk' }),
     ])
     await pgTrimEvents(db, CUTOFF)
@@ -488,8 +423,6 @@ describe('pgTrimEvents', () => {
     await pgUpsertEvents(db, [
       makeEvent({ rkey: 'aged', startsAt: '2026-09-01T20:00:00.000Z' }),
       makeEvent({ rkey: 'shared', startsAt: '2026-09-01T20:00:00.000Z' }),
-      // A live twin in another collection keeps the shared sidecar — the
-      // same guard pgDeleteEvent runs.
       makeEvent({
         rkey: 'shared',
         uri: uriOf('shared', twin),
@@ -506,9 +439,6 @@ describe('pgTrimEvents', () => {
       { did: DID, rkey: 'shared' },
       { artists: [{ name: 'Ellen Arkbro', order: 0 }] },
     )
-    // A sidecar that arrived ahead of its event (normal replay state) is not
-    // the trim's to reclaim: the cursor has passed it, and the repo's
-    // rev-skip means no later walk is guaranteed to re-credit it.
     await pgUpsertExtras(
       db,
       { did: DID, rkey: 'early' },
@@ -519,11 +449,6 @@ describe('pgTrimEvents', () => {
   })
 
   it('ages out sidecars that never found an event, sparing fresh and held ones', async () => {
-    // Extras records carry no dates, so only this sweep bounds them: a
-    // sidecar with no event row ages out once updated_at falls behind the
-    // horizon, while a fresh pre-arrival orphan and a sidecar whose event
-    // still exists stay — however old — because every upsert refreshes
-    // updated_at and the event-held case is not an orphan at all.
     await pgUpsertExtras(
       db,
       { did: DID, rkey: 'fresh-orphan' },
@@ -605,8 +530,6 @@ describe('repo state', () => {
     expect(row.gen).toBe(2)
     expect(row.presence_failed).toBe(true)
     expect(Number(row.synced_at_ms)).toBe(42)
-    // Writing a state without pds/rev clears the stale values — the redis
-    // writer replaces the whole serialized state, and this must match.
     await pgSetRepoState(db, 'did:plc:a', {})
     row = (await db.query(`select * from repo_state where did = 'did:plc:a'`))
       .rows[0]

@@ -46,10 +46,6 @@ describe('selectFeedEvents', () => {
   })
 
   it('counts a bookmark saved under another collection variant', () => {
-    // savedCandidateUris fans a bookmark out across every ingested
-    // collection, so the store can answer with a uri the bookmark does not
-    // name — composeFeed matches by (did, rkey), and this is the feed's half
-    // of that promise.
     const event = makeEvent()
     const saved = 'at://did:plc:venue/events.smokesignal.calendar.event/rkey1'
     expect(selectFeedEvents([event], [saved], [], NOW)).toEqual([event])
@@ -82,8 +78,6 @@ describe('selectFeedEvents', () => {
   })
 
   it('drops events that are over', () => {
-    // A feed of shows that already happened is not news, and an ascending
-    // cut of the whole feed would spend every item on a viewer's history.
     const past = makeEvent({ rkey: 'past', startsAt: '2026-07-01T20:00:00Z' })
     const upcoming = makeEvent({ rkey: 'next' })
     const items = selectFeedEvents(
@@ -106,10 +100,6 @@ describe('selectFeedEvents', () => {
   })
 
   it('keeps a multi-day event that is still running', () => {
-    // The reason this asks `unfinished` rather than the pages' day bucketing,
-    // which reads the start alone: an exhibition that opened in June and runs
-    // to the end of July is on today, and must not drop out of a
-    // subscription on its second day.
     const exhibition = makeEvent({
       rkey: 'exhibition',
       startsAt: '2026-06-01T10:00:00Z',
@@ -156,9 +146,6 @@ describe('selectFeedEvents', () => {
   })
 
   it('is the number the route reads per venue from a short follow list', () => {
-    // One number for both, so a viewer who follows a single venue can still
-    // fill the feed from it (see venueEventLimit, which only reads less
-    // deeply once the list is long enough for the product to matter).
     expect(FEED_ITEM_CAP).toBe(50)
   })
 })
@@ -169,21 +156,14 @@ describe('feedCacheControl', () => {
   })
 
   it('caches an honestly empty feed', () => {
-    // Nothing saved: there is no cold store to be wrong about — a followed
-    // venue with nothing coming up is a steady state, and the route does not
-    // count it here — and this is the cheapest answer to give repeatedly.
     expect(feedCacheControl(0, 0)).toBe('public, max-age=300, s-maxage=300')
   })
 
   it('caches a feed a followed venue filled, whatever the bookmarks did', () => {
-    // The suspicion is about the store, and a store that just answered with
-    // a venue's listings is plainly not cold.
     expect(feedCacheControl(12, 30)).toBe('public, max-age=300, s-maxage=300')
   })
 
   it('refuses to pin a feed whose records resolved to nothing', () => {
-    // The cold-store case: the viewer has bookmarks, the store has not warmed
-    // up, and a cached empty feed would outlive the reason it was empty.
     expect(feedCacheControl(12, 0)).toBe('no-store')
   })
 })
@@ -197,8 +177,6 @@ describe('venueEventLimit', () => {
     expect(venueEventLimit(50)).toBe(FEED_ITEM_CAP)
   })
 
-  // A repo holding the follow walk's full five thousand records would
-  // otherwise fan out to a quarter of a million card rows for one poll.
   it('reads a long list less deeply rather than dropping venues', () => {
     expect(venueEventLimit(200)).toBe(12)
     expect(venueEventLimit(5000)).toBe(1)
@@ -237,7 +215,6 @@ describe('attachProse', () => {
   })
 
   it('puts the full payload in the caller’s order', async () => {
-    // What the store answers with is a full payload, not a card.
     const full: VenueEvent = {
       ...card('r2'),
       uris: [],
@@ -254,16 +231,12 @@ describe('attachProse', () => {
     expect(items[1].description).toBe('Doors at 19:00')
   })
 
-  // An event evicted between the two reads still appears, with the date and
-  // venue line the card already has.
   it('falls back to the card for an event the point read missed', async () => {
     const { items } = await attachProse([card('r1')], async () => [])
 
     expect(items).toEqual([card('r1')])
   })
 
-  // A feed of items without their prose is worth more to a subscriber than a
-  // 500; `ok` is what keeps that answer off the CDN.
   it('reports a failed read rather than failing the poll', async () => {
     const { items, ok } = await attachProse([card('r1')], async () => {
       throw new Error('statement timeout')

@@ -33,7 +33,6 @@ const CARD: ShareCard = {
   image: { url: 'https://cdn.example/poster.jpg', alt: 'A poster' },
 }
 
-/** The attribute HeadContent dedupes a tag by, which is also its identity. */
 function keyed(tags: ReturnType<typeof shareCardTags>, key: string) {
   return tags.find((tag) => tag?.name === key || tag?.property === key)
 }
@@ -46,8 +45,6 @@ describe('shareCardTags', () => {
   const tags = shareCardTags(CARD)
 
   it('writes the document title and the headline separately', () => {
-    // The brand belongs in the tab, not in the card's headline, where
-    // og:site_name already says it.
     expect(tags.find((tag) => tag?.title)?.title).toBe(
       `Night Shift — ${BRAND_NAME}`,
     )
@@ -69,8 +66,6 @@ describe('shareCardTags', () => {
 
   it('omits the description a page has no answer for', () => {
     const bare = shareCardTags({ ...CARD, description: undefined })
-    // Omitted, not blanked: the root's card is what a crawler then reads,
-    // and an empty tag would override it.
     expect(keyed(bare, 'description')).toBeUndefined()
     expect(keyed(bare, 'og:description')).toBeUndefined()
   })
@@ -94,8 +89,6 @@ describe('shareCardTags', () => {
   })
 
   it('gives every tag the attribute a deeper route overrides it by', () => {
-    // A tag with no name, property or title is one no page can replace —
-    // HeadContent dedupes on exactly those, so it would accumulate per match.
     for (const tag of tags) {
       expect(
         [tag?.name, tag?.property, tag?.title].filter(
@@ -110,8 +103,6 @@ describe('siteShareCard', () => {
   it('keeps the title the shell rendered, and shares under it', () => {
     const card = siteShareCard(translatorFor('en'))
     expect(card.title).toBe(`${BRAND_NAME} — events across the open social web`)
-    // The tagline is on the card too: og:site_name already says the name, so
-    // the name alone would be the only thing a reader is told, twice.
     expect(card.heading).toBe(card.title)
     expect(card.type).toBe('website')
     expect(card.description).toMatch(/events/)
@@ -136,7 +127,6 @@ describe('eventShareCard', () => {
   it('falls back to the brand for a record with no name', () => {
     const card = eventShareCard(event({ name: '  ' }))
     expect(card.heading).toBe(BRAND_NAME)
-    // Not "— on+on": a dangling dash is what a reader would be shown.
     expect(card.title).toBe(BRAND_NAME)
   })
 
@@ -162,8 +152,6 @@ describe('eventShareCard', () => {
   })
 
   it('sends a proxied image back to the host it is proxied from', () => {
-    // The hero loads this through the media proxy, whose path has no host in
-    // it; the policy that proxy exists for does not govern a crawler.
     const card = eventShareCard(
       event({
         artists: [
@@ -210,9 +198,7 @@ describe('shareDescription', () => {
   it('cuts a long description at a word boundary', () => {
     const long = `${'word '.repeat(60)}end`
     const cut = shareDescription(long)
-    // A whole word and then the ellipsis, never half of one.
     expect(cut).toMatch(/word…$/)
-    // The cap plus the ellipsis itself is the ceiling.
     expect([...(cut ?? '')].length).toBeLessThanOrEqual(201)
     expect(cut).not.toContain('end')
   })
@@ -229,7 +215,6 @@ describe('shareDescription', () => {
 
   it('never splits a surrogate pair', () => {
     const cut = shareDescription('🎉'.repeat(300))
-    // 200 whole emoji and the ellipsis; a UTF-16 slice would end in U+FFFD.
     expect([...(cut ?? '')]).toHaveLength(201)
     expect(cut).not.toContain('�')
   })

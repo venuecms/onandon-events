@@ -66,11 +66,7 @@ export const venueClaimRoute = createRoute({
   },
 })
 
-/**
- * The public halves of a venue page — profile, events, news, label — are
- * session-free and CDN-cached in ./venues.ts. These two never are: one carries
- * the viewer's follow state and whose page it is, the other is a repo write.
- */
+/** Never cached: one carries the viewer's follow state, the other is a repo write. */
 export function registerVenueRoutes(app: OpenAPIHono<ApiEnv>): void {
   app.openapi(venueViewerRoute, async (c) =>
     c.json(
@@ -82,9 +78,7 @@ export function registerVenueRoutes(app: OpenAPIHono<ApiEnv>): void {
   app.openapi(venueClaimRoute, async (c) => {
     const { did } = c.req.valid('param')
     const claim = c.req.valid('json')
-    // The path names the venue and the body repeats it; a request where they
-    // disagree is a client bug, and picking one silently would write the
-    // presence onto whichever DID this handler happened to prefer.
+    // Picking one silently would write the presence onto whichever DID the handler preferred.
     if (claim.did !== did) {
       throw new ApiError(
         400,

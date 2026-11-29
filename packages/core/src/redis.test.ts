@@ -6,8 +6,6 @@ describe('environmentKey', () => {
     vi.unstubAllEnvs()
   })
 
-  // DEPLOY_ENV wins over VERCEL_ENV, so a box with it set would otherwise
-  // decide every case below.
   beforeEach(() => {
     vi.stubEnv('DEPLOY_ENV', undefined)
   })
@@ -27,8 +25,6 @@ describe('environmentKey', () => {
     expect(environmentKey('venue:v1')).toBe('development:venue:v1')
   })
 
-  // The neutral name a non-Vercel host sets, which has to win: otherwise a
-  // deployment elsewhere namespaces its production keys as a preview's.
   it('prefers DEPLOY_ENV over what Vercel says', () => {
     vi.stubEnv('VERCEL_ENV', 'preview')
     vi.stubEnv('DEPLOY_ENV', 'production')

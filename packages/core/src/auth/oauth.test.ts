@@ -2,8 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { appUrl, isSecureContext } from './oauth.ts'
 
 function stubEnv(vars: Record<string, string | undefined>) {
-  // Pin every variable appUrl() reads so ambient Vercel/dev env can't leak
-  // into assertions.
   const all: Record<string, string | undefined> = {
     APP_URL: undefined,
     VERCEL_ENV: undefined,
@@ -32,8 +30,6 @@ describe('appUrl', () => {
   })
 
   it('assumes http for scheme-less loopback hosts', () => {
-    // https here would mark dev "secure", emit Secure cookies over http,
-    // and silently break every local login.
     stubEnv({ APP_URL: 'localhost:3000' })
     expect(appUrl()).toBe('http://localhost:3000')
     stubEnv({ APP_URL: '127.0.0.1:3000' })

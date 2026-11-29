@@ -35,18 +35,8 @@ import { PUBLIC } from '../security.ts'
 import type { RouteHandler } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
 
-// Public RSS feed of one account's For You feed, keyed by DID so a reader can
-// poll it without cookies — the same bargain /api/calendar.ics makes, and safe
-// for the same reason: both legs of this feed are public records in the
-// viewer's own repo (community.lexicon.bookmarks.bookmark and
-// events.atoll.graph.follow), so it exposes nothing that
-// com.atproto.repo.listRecords does not already.
-//
-// Two of the page's three legs. The events the viewer's Bluesky friends are
-// going to would need that graph walked against a third-party appview on every
-// unattended poll, per subscriber, and no session is involved here to scope it
-// — so the channel's description says what the feed covers rather than letting
-// a reader assume the page.
+// Keyed by DID with no cookies, like /api/calendar.ics: both legs are public records in the viewer's repo. The
+// friends leg is left out (it would walk a third-party appview per poll), so the channel description says what is covered.
 
 export interface FeedDeps {
   resolvePdsFn: typeof resolvePds
@@ -94,8 +84,6 @@ export const feedRoute = createRoute({
     404: problem(404, 'No PDS could be resolved for the DID', {
       detail: 'No PDS could be resolved for that DID',
     }),
-    // The route's own code, and no detail: this is a 5xx, and `toProblem`
-    // withholds the message of every one it is given as an `ApiError`.
     502: problem(502, "The account's PDS could only be read in part", {
       code: 'upstream_partial',
     }),
@@ -124,28 +112,16 @@ export function feedHandler(
       listRecordsFn(pds, did, BOOKMARK_COLLECTION, timedFetch),
       listRecordsFn(pds, did, FOLLOW_COLLECTION, timedFetch),
     ])
-    // A partial read of either collection must fail the poll, the way it does
-    // for the calendar: a reader keeps its last good copy on error, but a
-    // truncated 200 would silently narrow the feed — and here it would also
-    // drop whole venues, not just single events.
+    // Fail the poll on a partial read: a truncated 200 would silently drop whole venues.
     if (bookmarks.failed || follows.failed) {
       throw new ApiError(502, 'upstream_partial', 'The PDS read was partial')
     }
     const savedUris = recordSubjects(bookmarks.records)
-    // Follow subjects are venue DIDs rather than record references, and the
-    // collection is ours alone — but it is still a record in someone else's
-    // repo, so what the store is asked about is checked here.
-    //
-    // Deduped, because the collection genuinely holds duplicates: two devices
-    // following the same venue at once each write a record (see
-    // setVenueFollowed). The store reads through them, but the count is what
-    // decides how deeply each venue is read, and a repo full of double follows
-    // would otherwise cut that for no reason.
+    // Follow subjects come from someone else's repo, so they are checked here. Deduped: two devices can each write a
+    // follow, and the count sets how deeply each venue is read.
     const followedDids = [
       ...new Set(recordSubjects(follows.records).filter(isDid)),
     ]
-    // Only the rows this feed can show, and only once the viewer's own records
-    // are known: a reader polls this unattended, per subscriber.
     await ensureFreshFn()
     const candidates = savedCandidateUris(savedUris)
     const now = Date.now()
@@ -161,16 +137,7 @@ export function feedHandler(
     ])
     const stored = dedupeByUri([...saved, ...published])
     const events = selectFeedEvents(stored, savedUris, followedDids, now)
-    // The prose and the venue names together: neither depends on the other, and
-    // both are per-item decoration on a read that has already walked two
-    // collections.
-    //
-    // The names are the presence mirror's, one query for the publishers
-    // actually on the feed — the same read the page makes for its verified
-    // ticks, here for the line itself: a venue that names itself only in its
-    // presence record has no name in the event payload at all. Failure is not
-    // the feed's failure, so it degrades to "nobody claimed anything" and the
-    // items name the room instead.
+    // Venue names come from the presence mirror, since a venue may name itself only there; failing that, items name the room.
     const [prose, claimed] = await Promise.all([
       attachProse(events, loadEventsFn),
       claimedNamesFn(events.map((event) => event.did)).then(
@@ -183,22 +150,14 @@ export function feedHandler(
     const body = buildFeed(prose.items, {
       origin,
       claimedNames: claimed.names,
-      // Canonical, not the request's own query string: a reader that
-      // subscribed with a tracking parameter should still be told where the
-      // feed lives. On the same origin as the links, not the request's own:
-      // proxied, the request arrives at this service's hostname while the
-      // address the reader polls — and keeps — is the front end's, which
-      // rewrites or 308s this path here either way.
+      // Canonical and on the front end's origin: the reader keeps this address, and the front end rewrites or 308s it here.
       selfUrl: `${origin}${requestUrl.pathname}?did=${encodeURIComponent(did)}`,
       nowMs: now,
     })
 
     return c.body(body, 200, {
       'content-type': 'application/rss+xml; charset=utf-8',
-      // A feed this poll could only build part of is never pinned: items
-      // without their prose, or without the venue that claimed them, would sit
-      // in the CDN for five minutes and in every reader that collected them in
-      // that window — and a reader keeps the first copy of an item it files.
+      // A partly built feed is never pinned: a reader keeps the first copy of an item it files.
       'cache-control':
         prose.ok && claimed.ok
           ? feedCacheControl(candidates.length, stored.length)

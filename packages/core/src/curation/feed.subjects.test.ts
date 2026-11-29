@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { recordSubjects } from './feed.ts'
 
-// The rest of this module is covered by apps/web's curation/feed.test.ts,
-// which reads it through the shim at its old path.
+// The rest of this module is covered by apps/web's curation/feed.test.ts.
 
 describe('recordSubjects', () => {
   it('reads the subject off each record, in order', () => {
@@ -18,8 +17,6 @@ describe('recordSubjects', () => {
     expect(recordSubjects([])).toEqual([])
   })
 
-  // Records come off someone else's PDS: a subject that is not a string must
-  // not reach a store read as `undefined`.
   it('drops a record whose subject is not a string', () => {
     expect(
       recordSubjects([

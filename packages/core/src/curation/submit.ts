@@ -12,8 +12,7 @@ export async function submitSave(
 ): Promise<{ saved: boolean }> {
   const session = await requireSession(getSession, 'Sign in to save events')
   if (!data.saved) {
-    // No existence gate on unsave: the event may have aged out of the store,
-    // and the bookmark must still be removable.
+    // No existence gate: an event that aged out of the store must stay unsavable.
     await unsaveEvent(session, data.did, data.rkey)
     return { saved: false }
   }
@@ -29,12 +28,10 @@ export async function submitFollow(
 ): Promise<{ following: boolean }> {
   const session = await requireSession(getSession, 'Sign in to follow venues')
   if (!data.following) {
-    // Unfollow stays ungated so a publisher that aged out can still be unfollowed.
     await setVenueFollowed(session, data.did, false)
     return { following: false }
   }
-  // These are public endpoints: without this gate any string could be written
-  // into the viewer's repo as a permanent follow record.
+  // Without this gate any string could be written to the viewer's repo as a follow.
   if (!(await isKnownVenue(data.did))) {
     throw new SubjectNotFoundError('Venue not found')
   }

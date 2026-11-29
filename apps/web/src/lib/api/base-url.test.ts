@@ -1,11 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { apiBaseUrlFrom, publicApiBaseUrl } from './base-url'
 
-// Every caller joins a rooted path onto this, so the one thing worth asserting
-// is that it never ends in a slash — `https://api.host//api/v2/media/…` is a
-// path the service does not serve, and the symptom is images that silently
-// stop loading while every /v1 call works.
-
 afterEach(() => {
   vi.unstubAllEnvs()
 })
@@ -26,10 +21,6 @@ describe('publicApiBaseUrl', () => {
     expect(publicApiBaseUrl()).toBe('https://api-events.onandon.cc')
   })
 
-  // A dashboard field invites a bare hostname, and left as typed it is a
-  // relative path: every browser call would go to this app's own origin under
-  // a path it does not serve, while SSR — which joins its own absolute base —
-  // kept working. Loopback gets http, so a dev base does not come back Secure.
   it('adds the scheme a bare hostname is missing', () => {
     vi.stubEnv('VITE_API_BASE_URL', 'api-events.onandon.cc')
     expect(publicApiBaseUrl()).toBe('https://api-events.onandon.cc')
@@ -37,8 +28,6 @@ describe('publicApiBaseUrl', () => {
     expect(publicApiBaseUrl()).toBe('http://localhost:3001')
   })
 
-  // Same origin with a prefix, which is what a rewrite mounted under a path
-  // wants. A host is not what it says, so a host is not what it must become.
   it('keeps a rooted path as the prefix it is', () => {
     vi.stubEnv('VITE_API_BASE_URL', '/api/')
     expect(publicApiBaseUrl()).toBe('/api')
@@ -69,9 +58,6 @@ describe('apiBaseUrlFrom', () => {
     )
   })
 
-  // A variable defined with no value is how a dashboard says "unset". Keeping
-  // the empty string would skip the browser's origin, which in the
-  // separate-origins deployment is the only one configured.
   it('reads an empty value as unset, not as same-origin', () => {
     vi.stubEnv('VITE_API_BASE_URL', 'https://api-events.onandon.cc')
     expect(apiBaseUrlFrom('')).toBe('https://api-events.onandon.cc')

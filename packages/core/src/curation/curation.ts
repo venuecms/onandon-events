@@ -6,22 +6,13 @@ import { BOOKMARK_COLLECTION, FOLLOW_COLLECTION } from './types.ts'
 import type { BookmarkRecord, FollowRecord } from './types.ts'
 import { cachedSubjects, invalidateSubjects } from './viewer-lists.ts'
 
-// Same availability trade as the RSVP module: "one record per subject" is an
-// application invariant, so finding it means scanning the viewer's collection.
-// The page cap bounds a pathological repo; past it an existing record is
-// invisible and a toggle may duplicate rather than rewrite.
+// Bounds a pathological repo; past the cap an existing record is invisible and
+// a toggle may duplicate it.
 const PAGE_LIMIT = 100
 const MAX_PAGES = 50
 
-// Walk every page of one of the viewer's collections, yielding each record's
-// (rkey, subject). Records whose subject isn't a string are skipped — another
-// app's shape — but a matching subject always wins regardless of other fields.
-//
-// Returns whether the walk actually reached the end: false means it stopped at
-// the page cap with records still unread, so the caller holds a prefix rather
-// than the collection. Every caller that only asks "is X in here" can ignore
-// it, which is why it is a return value and not another yielded shape; a
-// caller that reports on the collection as a whole must not.
+// Records whose subject isn't a string are skipped. Returns false when the page
+// cap stopped the walk: a caller reporting on the whole collection must check.
 async function* subjectEntries(
   session: AtprotoSession,
   collection: string,
@@ -46,8 +37,7 @@ async function* subjectEntries(
   return false
 }
 
-// Rkeys of every record whose subject the matcher accepts, collected before
-// any mutation so deletes can't invalidate pagination cursors mid-walk.
+// Collected before any mutation, so deletes can't invalidate pagination cursors.
 async function matchingRkeys(
   session: AtprotoSession,
   collection: string,
@@ -70,11 +60,8 @@ async function deleteAll(
   )
 }
 
-// Bookmarks are matched by the (did, rkey) of their subject, not the exact
-// uri: the app addresses an event by (did, rkey) across every ingested
-// collection (see lookupEvent), and an exact-uri match would both miss a
-// bookmark saved under another collection variant of the same record and tie
-// deletability to the JETSTREAM_COLLECTIONS value at unsave time.
+// By the subject's (did, rkey), not the exact uri: a bookmark under another
+// collection variant, or a retired collection, must still match.
 function bookmarkMatcher(
   did: string,
   rkey: string,
@@ -112,8 +99,6 @@ export async function isEventSaved(
   return rkeys.length > 0
 }
 
-// Idempotent: creates the bookmark only when no bookmark for the event (by
-// did/rkey identity) exists yet, so a double-save can't duplicate.
 export async function saveEvent(
   session: AtprotoSession,
   eventUri: string,
@@ -125,9 +110,7 @@ export async function saveEvent(
     BOOKMARK_COLLECTION,
     ref ? bookmarkMatcher(ref.did, ref.rkey) : (s) => s === eventUri,
   )
-  // In a finally, so a throw mid-write and the already-saved return drop the
-  // cached list too: the first may have landed the record anyway, and the
-  // second means a cached list that omits it has gone stale.
+  // In a finally: a throw may have landed the record anyway.
   try {
     if (existing.length > 0) return
     await session.createRecord({
@@ -139,9 +122,7 @@ export async function saveEvent(
   }
 }
 
-// Deletes every bookmark for the event, including duplicates written by
-// concurrent saves. No store lookup is involved, so unsave keeps working
-// after the event ages out of the event store.
+// Deletes duplicates too. No store lookup, so unsave works after the event ages out.
 export async function unsaveEvent(
   session: AtprotoSession,
   did: string,
@@ -177,12 +158,8 @@ export async function setVenueFollowed(
   following: boolean,
   now: Date = new Date(),
 ): Promise<void> {
-  // The follow branch is the batch of one, so "create only when no record
-  // exists" lives in exactly one place.
   if (following) return followVenues(session, [venueDid], now)
-  // Every match is deleted: two devices following concurrently each write a
-  // record, and an unfollow that removes only one leaves the venue stuck in
-  // the feed until the viewer unfollows once per duplicate.
+  // Every match: concurrent devices can each have written a record.
   const existing = await matchingRkeys(
     session,
     FOLLOW_COLLECTION,
@@ -195,13 +172,7 @@ export async function setVenueFollowed(
   }
 }
 
-// Follow several venues with one collection scan: setVenueFollowed per DID
-// would walk the viewer's whole follow collection once per venue,
-// concurrently — a starter pack's five follows racing hundreds of redundant
-// listRecords calls into the PDS. Idempotent the same way: only DIDs without
-// an existing follow record get one created. Hand-rolled over subjectEntries
-// rather than listSubjects because the scan can stop at the page where the
-// last wanted DID turns out to be already followed.
+// One collection scan for the batch, stopping early once every DID is resolved.
 export async function followVenues(
   session: AtprotoSession,
   venueDids: string[],
@@ -230,12 +201,10 @@ export async function followVenues(
 
 export type SubjectList = {
   subjects: string[]
-  /** False when the page cap stopped the walk short of the collection's end. */
   complete: boolean
 }
 
-// Driven by hand rather than with `for await`, which discards a generator's
-// return value — and that value is the whole point here.
+// By hand: `for await` discards the generator's return value, which is the point.
 async function listSubjects(
   session: AtprotoSession,
   collection: string,
@@ -250,12 +219,8 @@ async function listSubjects(
   return { subjects, complete: step.value }
 }
 
-// The viewer's saved subjects may include bookmarks to non-event URIs written
-// by other bookmark clients; callers intersect with the event store, so those
-// fall out naturally.
-//
-// Cached, unlike listSavedBookmarks below: this is the feed's read, called
-// several times per page load, and it drops the `complete` flag anyway.
+// May include non-event bookmarks from other clients; callers intersect with the
+// store. Cached, unlike listSavedBookmarks.
 export function listSavedUris(session: AtprotoSession): Promise<string[]> {
   return cachedSubjects(
     session.did,
@@ -264,11 +229,7 @@ export function listSavedUris(session: AtprotoSession): Promise<string[]> {
   )
 }
 
-// The same walk, for the one caller that reports on the collection rather than
-// looking things up in it. The Saved page says "every event you've saved" and
-// counts the bookmarks it could not resolve, and both claims are false on a
-// prefix — past the cap a saved event is missing from the list *and* from the
-// count, so the page would be confidently wrong rather than visibly short.
+// Uncached and keeps `complete`: the Saved page counts the whole collection.
 export async function listSavedBookmarks(
   session: AtprotoSession,
 ): Promise<SubjectList> {

@@ -73,23 +73,14 @@ const all = [berlin, stockholm, virtual]
 
 describe('DEFAULT_RADIUS_KM', () => {
   it('is the 100 km circle a viewer who never picked a radius searches', () => {
-    // VEN-1100: "in the location selector we should default to 100 rather
-    // than 50km". Pinned to the number rather than to the constant, because
-    // the number is the product decision — every other radius assertion in
-    // the suite reads the constant, so this is the one place a change to it
-    // has to be deliberate.
+    // Pinned to the number: it is the product decision.
     expect(DEFAULT_RADIUS_KM).toBe(100)
-    // And it has to be one of the offered radii: the picker sits empty until
-    // the viewer chooses, so a default missing from the list would be a
-    // displayed value they could never deliberately re-select.
     expect(RADIUS_OPTIONS).toContain(DEFAULT_RADIUS_KM)
   })
 })
 
 describe('effectiveRadiusKm', () => {
   it('falls back for a missing or nonsensical radius', () => {
-    // The bar labels the active radius with this; reading f.radius directly
-    // showed "within 0 km" while the default was in force.
     expect(effectiveRadiusKm({})).toBe(DEFAULT_RADIUS_KM)
     expect(effectiveRadiusKm({ radius: 0 })).toBe(DEFAULT_RADIUS_KM)
     expect(effectiveRadiusKm({ radius: -10 })).toBe(DEFAULT_RADIUS_KM)
@@ -99,11 +90,7 @@ describe('effectiveRadiusKm', () => {
 
 describe('explicitRadiusKm', () => {
   it('is the radius the viewer set, and nothing when they never touched it', () => {
-    // What a location pick persists (VEN-1047 follow-up): only a radius the
-    // viewer chose. Storing the default would freeze the day's default into
-    // cookies that outlive any change to it — VEN-1100 was that change.
-    // Deliberately not DEFAULT_RADIUS_KM: a value distinguishable from the
-    // fallback is the only one that proves this reads f.radius.
+    // Not DEFAULT_RADIUS_KM: only a distinguishable value proves this reads f.radius.
     expect(explicitRadiusKm({ radius: 25 })).toBe(25)
     expect(explicitRadiusKm({})).toBeUndefined()
     expect(explicitRadiusKm({ radius: 0 })).toBeUndefined()
@@ -119,7 +106,6 @@ describe('collectFacetOptions', () => {
     expect(values).toContain('Berlin')
     expect(values).toContain('SE')
     expect(options.find((o) => o.value === 'Berlin')?.count).toBe(1)
-    // locationText includes region, so the picker can offer it too.
     const withRegion = makeEvent({
       rkey: 'reg',
       locations: [{ locality: 'Graz', region: 'Styria' }],
@@ -165,8 +151,6 @@ describe('collectFacetOptions', () => {
   })
 
   it('collects cities with event-level coordinate fallback', () => {
-    // Berlin's coordinates live in a separate location entry from its
-    // locality; the facet pairs them at the event level.
     expect(collectFacetOptions(all, 'city', '', 10)).toEqual([
       { value: 'Berlin', count: 1, lat: 52.52, lng: 13.405 },
       { value: 'Stockholm', count: 1, lat: 59.315, lng: 18.032 },
@@ -235,17 +219,13 @@ describe('toEventFilters', () => {
   })
 
   it('keeps the numbers the router parses out of the URL', () => {
-    // These arrive as numbers, not strings (the router runs JSON.parse over
-    // each param). Dropping them put the URL back without them on every
-    // navigation, so geo filtering never took effect.
+    // The router JSON-parses each param, so these arrive as numbers.
     const out = toEventFilters({
       q: 2026,
       lat: 52.5111,
       lng: 13.4432,
       radius: 25,
     })
-    // Coordinates stay numbers so JSON.stringify writes them back bare;
-    // typing them as strings produced `?lat="52.5111"` on every navigation.
     expect(out).toMatchObject({
       q: '2026',
       lat: 52.5111,
@@ -289,7 +269,6 @@ describe('hasSearchFilters', () => {
   it('reads a stored location as no search at all', () => {
     const located = toEventFilters(BERLIN)
     expect(hasSearchFilters(located)).toBe(false)
-    // The whole difference from hasActiveFilters, in one place.
     expect(hasActiveFilters(located)).toBe(true)
   })
 
@@ -326,9 +305,6 @@ describe('toUrlFilters', () => {
   })
 
   it('reads no location at all, whatever the URL says (VEN-1085)', () => {
-    // The whole point: a link cannot carry where its author was. Every geo
-    // param is absent from the result, so the routes that validate their
-    // search with this cannot filter by one.
     const filters = toUrlFilters({
       q: 'drone',
       lat: 59.33,
@@ -350,8 +326,6 @@ describe('toUrlFilters', () => {
   })
 
   it('is the URL half of the full filter set the store reads', () => {
-    // Composition, not two normalizers to keep in step: whatever a URL may
-    // carry means the same thing in both.
     const url = { q: 'jazz', tag: ['drone'], mode: 'inperson' }
     expect(toEventFilters(url)).toEqual({
       ...toUrlFilters(url),
@@ -365,43 +339,26 @@ describe('toUrlFilters', () => {
 
 describe('carriesFilterParams', () => {
   it('claims a filtered legacy "/" link for All Events', () => {
-    // Links to `/?tag=drone` are still in the wild (and in shared URLs) from
-    // when `/` was the All Events feed; For You takes no filter params, so
-    // landing there would silently drop them.
     expect(carriesFilterParams({ tag: 'drone' })).toBe(true)
-    // Params arrive off a URL as strings, so the question has to be asked of
-    // the normalized filters — `tag: '2026'` is a filter.
     expect(carriesFilterParams({ q: ' 2026 ' })).toBe(true)
   })
 
   it('leaves the bare landing page alone', () => {
     expect(carriesFilterParams({})).toBe(false)
-    // Params the feed has no opinion about are not a destination.
     expect(carriesFilterParams({ utm_source: 'bsky' })).toBe(false)
-    // Nor is a param that only looks like one: a value that did not parse is
-    // no filter at all (the normalizer drops it), and bouncing on it would
-    // strand the viewer on a feed they never asked for.
     expect(carriesFilterParams({ tag: [] })).toBe(false)
   })
 
   it("is not a destination for a legacy link's location (VEN-1085)", () => {
-    // These used to forward: the geo params were filters, and `/` could not
-    // answer them. They are read off nothing now and scrubbed on arrival, so
-    // forwarding would send the viewer to All Events to see precisely the
-    // unfiltered feed `/` already had.
     expect(
       carriesFilterParams({ lat: 52.5, lng: 13.4, radius: 25, city: 'Berlin' }),
     ).toBe(false)
-    // With a real filter beside it, the filter is still the reason to go.
     expect(carriesFilterParams({ lat: 52.5, lng: 13.4, tag: 'drone' })).toBe(
       true,
     )
   })
 
   it('survives whatever the URL actually carries', () => {
-    // The router hands over parsed search, which for a hand-typed URL can be
-    // anything at all — this runs on every landing page load, so it must not
-    // be able to throw there.
     expect(carriesFilterParams(undefined)).toBe(false)
     expect(carriesFilterParams(null)).toBe(false)
     expect(carriesFilterParams('tag=drone')).toBe(false)
@@ -422,9 +379,6 @@ describe('locationCoords', () => {
   })
 
   it('rejects what Number() alone would admit — the SQL filter casts the same grammar', () => {
-    // Number('0x20') is 32 and Number('Infinity') passes parsing, but the
-    // pg reader's regex (the same FINITE_NUMBER_RE) reads both rows as
-    // coordinate-less, and the map must not plot what the filter cannot find.
     expect(locationCoords({ latitude: '0x20', longitude: '13.0' })).toBeNull()
     expect(
       locationCoords({ latitude: '52.5', longitude: 'Infinity' }),
@@ -433,9 +387,6 @@ describe('locationCoords', () => {
   })
 
   it('rejects magnitudes outside the bounded grammar', () => {
-    // '1e999' overflows float8, '1e-999' underflows it (a pg cast *error*,
-    // where JS reads a finite 0), '1e200000' overflows even ::numeric — the
-    // bounded digit counts reject all three before any cast can abort.
     expect(locationCoords({ latitude: '1e999', longitude: '13.0' })).toBeNull()
     expect(locationCoords({ latitude: '1e-999', longitude: '13.0' })).toBeNull()
     expect(
@@ -521,8 +472,6 @@ describe('facetValueMatches', () => {
   it('is the as-you-type predicate the city picker narrows by', () => {
     expect(facetValueMatches('Gothenburg', 'goth')).toBe(true)
     expect(facetValueMatches('Bergen', 'berl')).toBe(false)
-    // Any token may carry the prefix, diacritics fold, and an empty query
-    // matches everything — so a merged list under no query keeps all of it.
     expect(facetValueMatches('Los Angeles', 'angel')).toBe(true)
     expect(facetValueMatches('Malmö', 'malmo')).toBe(true)
     expect(facetValueMatches('Oslo', '')).toBe(true)
@@ -543,12 +492,8 @@ describe('cityKey', () => {
   })
 
   it('keeps names with no ASCII of their own apart', () => {
-    // tokenize keeps only [a-z0-9], so these all fold to the empty string —
-    // which would make every one of them the same city, and tick them all at
-    // once in the picker.
     expect(cityKey('Москва')).not.toBe(cityKey('東京'))
     expect(cityKey('東京')).not.toBe('')
-    // Still case- and space-folded on that fallback.
     expect(cityKey(' Москва ')).toBe(cityKey('москва'))
   })
 })

@@ -8,13 +8,9 @@ import { createJsonStore } from './kv.ts'
 import type { AuthKv } from './kv.ts'
 import { environmentKey } from '../redis.ts'
 
-/** Pending authorization requests are short-lived by design. */
 const STATE_TTL_SECONDS = 60 * 60
 
-/**
- * Tokens refresh in place, so give sessions a long sliding window; a stale
- * entry just forces a fresh login.
- */
+/** Sliding: tokens refresh in place, and a stale entry only forces a fresh login. */
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 60
 
 export function createStateStore(kv: AuthKv): NodeSavedStateStore {

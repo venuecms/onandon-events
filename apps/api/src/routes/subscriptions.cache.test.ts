@@ -3,15 +3,7 @@ import { createApp } from '../app.ts'
 import { DID, PDS, listRecordsReturning } from './subscriptions.fixtures.ts'
 import type { SessionReaders } from '../middleware/session.ts'
 
-// `/api/calendar.ics` and `/api/feed.xml` are the first routes here to answer
-// `public, s-maxage=300`, and they set that header themselves because the
-// value is a decision about the store rather than a constant — which means
-// they do not carry `publicCache()`, and do not get its refusal to put CDN
-// headers on an answer that read the viewer's session.
-//
-// So the half of that guarantee which actually matters is asserted directly:
-// a DID is all these routes take, and an answer one viewer's cookie could
-// change is one the CDN would hand to the next viewer.
+// These set their own CDN header rather than carry `publicCache()`, so its session check is asserted here directly.
 
 function readers() {
   return {

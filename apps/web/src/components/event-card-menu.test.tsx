@@ -1,8 +1,4 @@
 // @vitest-environment jsdom
-//
-// The menu and the question it asks, neither of which a static render can
-// reach: Radix portals both and mounts the menu on the trigger's own events.
-// What the confirm button does to the record is use-delete-event's suite.
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -53,9 +49,8 @@ afterEach(() => {
   container = null
 })
 
-// jsdom ships no PointerEvent, and Radix opens this menu on `pointerdown` —
-// a MouseEvent carrying the pointer fields is what React needs to route one.
-// The same stand-in radius-select.test.tsx makes for the header's select.
+// jsdom ships no PointerEvent and Radix opens on `pointerdown`; React routes a
+// MouseEvent carrying the pointer fields.
 function pointer(el: HTMLElement, type: string) {
   const event = new MouseEvent(type, { bubbles: true, button: 0 })
   Object.defineProperty(event, 'pointerId', { value: 1 })
@@ -79,7 +74,6 @@ function render(): HTMLButtonElement {
   return trigger
 }
 
-// Portalled, so both of these are in the document and not in the container.
 function menu(): HTMLElement | null {
   return document.querySelector<HTMLElement>('[role="menu"]')
 }
@@ -99,8 +93,8 @@ function openMenu(): HTMLElement[] {
 }
 
 function openDialog(): HTMLElement {
-  // Outside the act, deliberately: rendering inside one nests a second act in
-  // the first and React stops committing (jsdom-dialog-tests lore).
+  // Outside the act: rendering inside one nests a second act and React stops
+  // committing.
   const row = openMenu()[0]
   act(() => row.click())
   const el = dialog()
@@ -121,20 +115,13 @@ describe('the event card menu', () => {
     expect(openMenu().map((row) => row.textContent)).toEqual([
       en['eventMenu.delete'],
     ])
-    // And it asks nothing until the row is pressed.
     expect(dialog()).toBeNull()
   })
 
-  // The item's own base rule hands a colour over only to an svg that already
-  // carries one (`[&_svg:not([class*='text-'])]`), so a `[&_svg]` variant on
-  // the row loses to it on specificity and the glyph paints muted grey beside
-  // red text. Asserted on the element, since that is the whole of the fix.
   it('paints the delete glyph in the destructive ink, not the row', () => {
     const row = openMenu()[0]
     const glyph = row.querySelector('svg')
     expect(glyph?.getAttribute('class')).toContain('text-destructive')
-    // The row keeps the base rule's own `[&_svg]` variants (pointer-events,
-    // shrink, size); what it must not carry is a colour for them.
     expect(row.getAttribute('class')).not.toContain('[&_svg]:text-')
   })
 
@@ -145,9 +132,6 @@ describe('the event card menu', () => {
     expect(remove).not.toHaveBeenCalled()
   })
 
-  // The hazard this dialog exists for: Radix opens a keyboard-driven menu with
-  // its first row focused, so without it Enter on the trigger and Enter again
-  // would delete the record outright.
   it('puts Cancel under the press that opened it', () => {
     openDialog()
     expect(document.activeElement).toBe(button(en['common.cancel']))
@@ -165,8 +149,6 @@ describe('the event card menu', () => {
 
     expect(remove).not.toHaveBeenCalled()
     expect(dialog()).toBeNull()
-    // Or a red line from the last attempt is read out again as a fresh alert
-    // the next time the dialog opens.
     expect(forget).toHaveBeenCalled()
   })
 
@@ -174,15 +156,10 @@ describe('the event card menu', () => {
     state.pending = true
     openDialog()
     const confirm = button(en['eventMenu.deleting'])
-    // Focusable while it runs: a natively disabled button is not, and the
-    // focus inside an open dialog would fall to its container.
     expect(confirm.getAttribute('aria-disabled')).toBe('true')
     expect(confirm.hasAttribute('disabled')).toBe(false)
   })
 
-  // A write that never answers must not leave a modal with no exit over a page
-  // its own overlay has made inert. The write is on its way either way, and
-  // the card is what reports it.
   it('can still be left while the write is in flight', () => {
     state.pending = true
     openDialog()
@@ -211,7 +188,6 @@ describe('the event card menu', () => {
     expect(el.querySelector('[role="alert"]')?.textContent).toBe(
       en['eventMenu.deleteFailed'],
     )
-    // The confirm stays pressable: a write that failed is one to try again.
     expect(button(en['eventMenu.confirm']).getAttribute('aria-disabled')).toBe(
       'false',
     )

@@ -13,42 +13,15 @@ import { MAX_STEP, SMASH_WORLD, advance } from './physics'
 import type { Shot } from './capture'
 import type { Fragment } from './fragments'
 
-// The canvas side of smash mode, kept out of the component so the React part
-// is lifecycle and markup only.
-//
-// Up to four layers, drawn in this order:
-//
-//   page     the screenshot with the holes erased from it
-//   retired  debris too old to still be tracked (see retireOldest), painted
-//            once and never erased again. Built on the first retirement, so
-//            most sessions never pay for it at all
-//   debris   the shards that have come to rest, painted once as they land
-//            rather than redrawn every frame — there are eventually thousands
-//            of them and not one of them is moving
-//   flying   whatever is still in the air, drawn per frame
-//
-// Drawing the page layer and then the debris on top is what makes a click
-// look like it took those exact pixels off the page and threw them. And a
-// shard on the debris layer is still a Fragment this stage is holding, so a
-// later click can lift it back off that layer and throw it again — the glass
-// is as breakable as the page was (VEN-1073).
-//
-// Retired debris gets a layer of its own rather than being baked into the
-// page, because punchHole erases the page layer: a hole punched near old
-// debris would have taken that debris with it.
+// Layers, bottom to top: page (screenshot minus holes), retired (untracked
+// debris, painted once), debris (settled shards, painted on landing), flying.
+// Retired debris is its own layer because punchHole erases the page layer.
 
-// Debris in the air at once, bounding the per-frame draw. Clicking faster
-// than a burst settles reaches this; no single spot does, since a burst comes
-// to rest inside the radius of the click that threw it and so only so much
-// glass is ever in reach of one. The overflow is landed where it is rather
-// than dropped — see land().
+// Bounds the per-frame draw; overflow is landed in place, not dropped.
 export const MAX_FLYING = 2400
-// Shards still tracked. Past this the oldest are painted into the retired
-// layer instead: they stay on screen — nothing that was smashed is allowed
-// to vanish — they just stop being breakable again.
+// Past this the oldest shards are painted into the retired layer: still
+// visible, no longer breakable.
 const MAX_SETTLED = 9000
-// How many to retire at a time once over the line, so crossing it doesn't
-// repeat the work on every landing afterwards.
 const RETIRE_BATCH = 1024
 
 interface Layer {
@@ -71,11 +44,8 @@ export class SmashStage {
 
   constructor(private readonly canvas: HTMLCanvasElement) {}
 
-  // Takes the screenshot and puts it on screen. Rejects if the page can't be
-  // rasterised at all; the caller falls back to not entering the mode.
   async open(): Promise<void> {
     const shot = await captureViewport()
-    // Closed while the capture was in flight.
     if (this.closed) return
 
     const ctx = this.canvas.getContext('2d')
@@ -94,16 +64,7 @@ export class SmashStage {
     this.render()
   }
 
-  // One click: whatever debris is lying within reach comes apart, whatever is
-  // left of the page under it is cut away, and all of it is thrown.
-  //
-  // Returns whether the click found anything at all — false for a click off
-  // the screenshot, or into a hole with no glass left lying in it. Nothing in
-  // the app reads it: the component throws the answer away, since a click
-  // that hit nothing should look like nothing happening. It is the stage's
-  // only account of what a click decided, though, and the tests below it have
-  // no other way to tell a no-op apart from a hit that happened to leave the
-  // layers looking the same (see stage.dom.test.ts).
+  // Returns whether the click found anything; only the tests read it.
   smash(clientX: number, clientY: number): boolean {
     const { shot, mask } = this
     if (this.closed || !shot || !mask) return false
@@ -116,22 +77,16 @@ export class SmashStage {
     )
     const split = { impactX: x, impactY: y, radius: SMASH_RADIUS }
 
-    // Shards caught mid-flight come first, and are the only thing here that
-    // is ever left unbroken. Everything below is sitting over the pixels it
-    // was cut from and so can be put straight back down if the air is full
-    // (see land()); a piece of something still in the air cannot — it would
-    // hang there, motionless, for the session. So when there is no room for
-    // its pieces, a shard in flight is left flying whole instead.
+    // Mid-flight shards are left whole when there's no room for their pieces:
+    // unlike settled pieces they can't be put back down in place.
     const air = shardsInRange(this.flying, x, y, SMASH_RADIUS)
     this.flying = air.missed
     const thrown: Array<Fragment> = []
     let spared = 0
     for (let i = 0; i < air.hit.length; i++) {
       const pieces = splitShard(air.hit[i], split)
-      // Every shard after this one may yet be left whole and stay in the
-      // air, so the room they would take is counted as already taken.
-      // Without that, a later spare eats the room these pieces were given
-      // and the cap below reaches back into them.
+      // Reserve room for later shards that may stay airborne, or a later spare
+      // eats the room these pieces were given.
       const later = air.hit.length - i - 1
       const needed = this.flying.length + thrown.length + pieces.length + later
       if (needed <= MAX_FLYING) {
@@ -142,8 +97,7 @@ export class SmashStage {
       }
     }
 
-    // The glass already lying there, taken off the debris layer first: that
-    // layer has to be repainted without it before anything is drawn again.
+    // Taken off the debris layer before anything is drawn again.
     const lying = shardsInRange(this.settled, x, y, SMASH_RADIUS)
     if (lying.hit.length > 0) {
       this.settled = lying.missed
@@ -152,18 +106,11 @@ export class SmashStage {
     const airPieces = thrown.length
     for (const shard of lying.hit) thrown.push(...splitShard(shard, split))
 
-    // Only so much may be in the air at once. The settled pieces over that
-    // are put back down where they are: each is sitting exactly where its
-    // parent was lying, so it reads as glass that cracked without moving
-    // rather than as anything disappearing. Never the mid-flight pieces at
-    // the head of the list — those were held inside the cap as they were
-    // made.
+    // Settled pieces over the cap are put back down in place; never the
+    // mid-flight pieces at the head, which were made within the cap.
     const settling = Math.max(airPieces, MAX_FLYING - this.flying.length)
     if (thrown.length > settling) this.land(thrown.splice(settling))
 
-    // Then the page under it, wherever it is still whole. Ground that has
-    // already come off is skipped: those pixels are debris now, and cutting
-    // them again would throw a second copy of scenery that has gone.
     const cut = shatter({
       impactX: x,
       impactY: y,
@@ -173,28 +120,18 @@ export class SmashStage {
       height: shot.height,
       intact: (px, py) => mask.isWhole(px, py),
     })
-    // And only if there is room to throw all of it. A hole punched with the
-    // air full would be covered by its own shards the moment it was made —
-    // nothing to see, and the mask would call that page broken for the rest
-    // of the session for nothing. Left whole instead, like a shard caught in
-    // flight: the next click, once the air has cleared, breaks it properly.
+    // Only when there's room to throw it all; otherwise the page is left whole
+    // for the next click rather than marked broken under its own shards.
     const room = MAX_FLYING - this.flying.length - thrown.length
     if (cut.length > 0 && cut.length <= room) {
-      // The ring is the only thing recorded, and it is enough: the cut is a
-      // disc of the smash radius and the ring is guaranteed to clear that by
-      // a good margin (see HOLE_MIN), so every tile centre this cut is asked
-      // about next time falls well inside it. Marking the tiles as well only
-      // added a second, coarser answer to the same question — and one that
-      // rounded outward far enough to claim an uncut neighbour at the edge
-      // of the screenshot, where tiles are half their usual size.
+      // Only the ring is recorded: it clears the cut by a margin (HOLE_MIN), and
+      // marking tiles would round outward into uncut neighbours at the edge.
       this.punchHole(x, y, mask)
       thrown.push(...cut)
     } else if (cut.length > 0) {
       spared++
     }
 
-    // Nothing there to break — off the screenshot, or a hole with no glass
-    // left in it.
     if (thrown.length === 0 && spared === 0) return false
 
     this.flying.push(...thrown)
@@ -216,8 +153,6 @@ export class SmashStage {
     this.mask = null
   }
 
-  // The loop runs only while there is debris in the air. With none, the
-  // canvas is a still image and there is nothing for a frame to change.
   private start(): void {
     if (this.frame || this.closed) return
     this.lastFrameAt = 0
@@ -228,8 +163,6 @@ export class SmashStage {
     this.frame = 0
     const shot = this.shot
     if (this.closed || !shot) return
-    // The first frame has no previous one to measure against; MAX_STEP is
-    // what advance() would have clamped any other guess to anyway.
     const dt = this.lastFrameAt ? (now - this.lastFrameAt) / 1000 : MAX_STEP
     this.lastFrameAt = now
     const { moving, settled } = advance(this.flying, dt, {
@@ -238,8 +171,6 @@ export class SmashStage {
       height: shot.height,
     })
     this.flying = moving
-    // Painted once, as it lands, instead of being drawn again on every frame
-    // for the rest of the session.
     this.land(settled)
     this.render()
     if (this.flying.length > 0) {
@@ -247,14 +178,11 @@ export class SmashStage {
     }
   }
 
-  // Taking shards back off the debris layer. Their pixels were painted into
-  // it as they landed, so the only way to remove them is to clear the area
-  // they covered and paint back the ones that are staying.
+  // Pixels baked into a layer can only be removed by clearing the area and
+  // repainting the shards that stay.
   private unbake(removed: Array<Fragment>, cx: number, cy: number): void {
     const { debris, shot } = this
     if (!debris || !shot) return
-    // The blast radius bounds every removed shard's centre; its own reach is
-    // how much further than that its pixels went.
     let reach = 0
     for (const shard of removed) reach = Math.max(reach, shardReach(shard))
     const span = SMASH_RADIUS + reach
@@ -268,8 +196,6 @@ export class SmashStage {
     ctx.clearRect(left, top, size, size)
     for (const shard of this.settled) {
       const edge = shardReach(shard)
-      // An AABB test against each shard's own reach — cheap enough to run
-      // over every shard tracked, and only the few that overlap are redrawn.
       if (
         shard.x + edge < left ||
         shard.x - edge > left + size ||
@@ -283,9 +209,6 @@ export class SmashStage {
     ctx.restore()
   }
 
-  // Erases the hole, and records the same ring as broken: what comes off the
-  // page is the ring and not the tiles, so the ring is what the mask has to
-  // know about.
   private punchHole(x: number, y: number, mask: DamageMask): void {
     const { page, shot } = this
     if (!page || !shot) return
@@ -293,8 +216,7 @@ export class SmashStage {
     const ctx = page.ctx
     ctx.save()
     ctx.setTransform(shot.scale, 0, 0, shot.scale, 0, 0)
-    // Erasing rather than painting over: the hole has to show the void behind
-    // the canvas, not a coloured patch.
+    // Erase, so the hole shows what's behind the canvas.
     ctx.globalCompositeOperation = 'destination-out'
     ctx.beginPath()
     ctx.moveTo(ring[0][0], ring[0][1])
@@ -305,9 +227,6 @@ export class SmashStage {
     mask.breakRing(ring)
   }
 
-  // Putting shards down where they are: onto the debris layer, and onto the
-  // list of glass the stage is tracking, so a later click can still break
-  // them.
   private land(shards: Array<Fragment>): void {
     if (shards.length === 0 || !this.debris) return
     for (const shard of shards) {
@@ -320,12 +239,8 @@ export class SmashStage {
     this.retireOldest()
   }
 
-  // What the stage tracks is bounded, but nothing that was smashed may
-  // disappear. The oldest shards are painted into the retired layer, which is
-  // never cleared and never erased: they stay exactly where they came to rest
-  // and only stop being breakable. The copies they leave on the debris layer
-  // are harmless — a later unbake may clear them, and the retired layer still
-  // shows them.
+  // Retired shards are never erased; copies left on the debris layer are
+  // harmless.
   private retireOldest(): void {
     const shot = this.shot
     if (!shot || this.settled.length <= MAX_SETTLED) return
@@ -333,10 +248,7 @@ export class SmashStage {
       0,
       Math.max(RETIRE_BATCH, this.settled.length - MAX_SETTLED),
     )
-    // Built on the first retirement rather than on open(). It is another
-    // screenful of pixels — a fifth of everything this stage holds — and most
-    // sessions never settle the thousands of shards it takes to need one.
-    // Its absence is also what tells render() there is nothing to composite.
+    // Lazy: most sessions never need it, and render() relies on its absence.
     this.retired ??= layer(shot)
     this.paintAll(this.retired.ctx, old)
   }
@@ -345,19 +257,14 @@ export class SmashStage {
     const { ctx, shot, page, retired, debris } = this
     if (!ctx || !shot || !page || !debris) return
     const { width, height, scale } = shot
-    // Draw in capture CSS pixels; the transform handles the device ratio once
-    // so nothing below has to multiply by it.
     ctx.setTransform(scale, 0, 0, scale, 0, 0)
     ctx.clearRect(0, 0, width, height)
     ctx.drawImage(page.canvas, 0, 0, width, height)
-    // Only exists once a session has settled thousands of shards; blitting a
-    // blank screenful every frame to find that out is not free.
     if (retired) ctx.drawImage(retired.canvas, 0, 0, width, height)
     ctx.drawImage(debris.canvas, 0, 0, width, height)
     for (const shard of this.flying) this.paint(ctx, shard)
   }
 
-  // Expects the context to already be in capture CSS pixels; see render.
   private paint(ctx: CanvasRenderingContext2D, shard: Fragment): void {
     const shot = this.shot
     if (!shot) return
@@ -365,8 +272,6 @@ export class SmashStage {
     ctx.save()
     ctx.translate(shard.x, shard.y)
     ctx.rotate(shard.rot)
-    // Source rect in the screenshot's own device pixels, destination in CSS
-    // pixels around the shard's centre.
     ctx.drawImage(
       shot.canvas,
       shard.sx * scale,

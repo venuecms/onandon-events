@@ -17,15 +17,12 @@ describe('the stored feed view', () => {
   })
 
   it('reads anything else as the default', () => {
-    // A hand-edited cookie, or a shape this app no longer writes.
     expect(parseFeedView('agenda')).toBe('grid')
     expect(parseFeedView('LIST')).toBe('grid')
     expect(parseFeedView('{"view":"list"}')).toBe('grid')
   })
 
   it('is a cookie name the reader can find in a header', () => {
-    // The write is a raw `document.cookie` assignment, so the name has to be
-    // one readCookieValue reads back — and the value one it does not escape.
     const header = `other=1; ${FEED_VIEW_COOKIE}=list; third=2`
     expect(readCookieValue(header, FEED_VIEW_COOKIE)).toBe('list')
     expect(FEED_VIEW_COOKIE).toMatch(/^[a-z-]+$/)

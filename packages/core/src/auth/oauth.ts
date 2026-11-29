@@ -9,8 +9,7 @@ import { getAuthRedisClient } from './redis.ts'
 import type { AuthRedisClient } from './redis.ts'
 import { appUrl, isProductionBuild, oauthClientOrigin } from '../config.ts'
 
-// Undefined origin means the loopback OAuth client, which is what a dev box
-// with nothing configured gets.
+// Undefined means the loopback OAuth client.
 export { appUrl }
 
 export function isSecureDeployment(): boolean {
@@ -18,10 +17,6 @@ export function isSecureDeployment(): boolean {
   return url !== undefined && url.startsWith('https:')
 }
 
-/**
- * Whether session cookies should carry `Secure`: true when the deployment
- * is configured as https or the current request arrived over https.
- */
 export function isSecureContext(requestUrl?: URL): boolean {
   return isSecureDeployment() || requestUrl?.protocol === 'https:'
 }
@@ -50,11 +45,8 @@ function redisKv(client: AuthRedisClient): AuthKv {
 async function resolveKv(): Promise<AuthKv> {
   const client = await getAuthRedisClient()
   if (!client) {
-    // In-memory auth state cannot work across serverless instances: the
-    // OAuth callback would land on an instance that never saw authorize()'s
-    // state and every login would flakily dead-end. Fail loudly instead of
-    // presenting a misconfiguration as an intermittent OAuth bug — callers
-    // already degrade (pages render signed out, login surfaces an error).
+    // In-memory state can't span serverless instances: callbacks would
+    // dead-end intermittently. Fail loudly instead.
     if (isProductionBuild()) {
       throw new Error(
         'REDIS_URL is not configured: OAuth state and sessions cannot be stored in instance memory in production',
@@ -72,11 +64,7 @@ async function resolveKv(): Promise<AuthKv> {
   return redisKv(client)
 }
 
-/**
- * Lazy facade so consumers (and the OAuth client's stores) never hold a
- * broken connection: each operation resolves the backing store anew, and
- * `getAuthRedisClient` memoizes only successful connections.
- */
+/** Resolves the store per operation, so nothing holds a broken connection. */
 const lazyKv: AuthKv = {
   get: async (key) => (await resolveKv()).get(key),
   set: async (key, value, ttlSeconds) =>

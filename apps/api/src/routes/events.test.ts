@@ -10,11 +10,6 @@ import type {
 } from '@onandon/events-contracts'
 import type { ApiApp } from '../app.ts'
 
-// Parity with the server fn these replace: the same core calls, the same
-// `cache()` entries, and above all the same answer to "is this worth holding
-// at the edge" — the rule that makes an empty feed dynamic and a populated one
-// cacheable.
-
 const NOW = Date.parse('2026-10-03T12:00:00.000Z')
 const VENUE = 'did:plc:venue'
 
@@ -108,8 +103,6 @@ describe('GET /v1/events against a populated store', () => {
     expect(cdnPolicy(await app.request('/v1/events'))).toContain('s-maxage')
   })
 
-  // A filter that matches nothing against a populated store is a real answer,
-  // unlike the cold store below.
   it('holds an empty result from a populated store at the edge', async () => {
     const response = await app.request('/v1/events?q=nothingmatchesthis')
 
@@ -135,8 +128,6 @@ describe('GET /v1/events against a populated store', () => {
   })
 })
 
-// A fresh deploy's ingestion may be seconds away, and pinning "0 events" at
-// the edge would outlast it by the whole window.
 describe('GET /v1/events against a cold store', () => {
   usePgStore({ nowMs: NOW })
 
@@ -188,8 +179,6 @@ describe('GET /v1/events/facets', () => {
     expect((await response.json()) as FacetOption[]).toEqual(expected)
   })
 
-  // The candidate set is capped, so an empty result is not evidence the store
-  // is empty — caching it would pin dead filter pickers at the edge.
   it('leaves an empty answer dynamic', async () => {
     const response = await app.request(
       '/v1/events/facets?facet=city&q=nowherecity',
@@ -199,8 +188,6 @@ describe('GET /v1/events/facets', () => {
     expect(cdnPolicy(response)).toBeNull()
   })
 
-  // The caller's number, not the resolved one: clampLimit truncates it, and
-  // the sibling feed route accepts the same value.
   it('rounds a fractional limit instead of refusing it', async () => {
     const response = await app.request('/v1/events/facets?facet=city&limit=1.5')
 
@@ -237,24 +224,16 @@ describe('GET /v1/events/{did}/{rkey}', () => {
     expect(cdnPolicy(response)).toContain('s-maxage')
   })
 
-  // A junk path segment should not reach the store at all: the venue reads
-  // refuse one for the same reason, and a 404 here is deliberately uncacheable
-  // so every repeat would pay for the reads again.
   it('refuses a DID-shaped segment that is not a DID', async () => {
     const response = await app.request('/v1/events/not-a-did/berlin')
 
     expect(response.status).toBe(400)
-    // The same code and shape the venue reads answer, so one malformed DID
-    // reads the same to a client whichever route it reached.
     expect(await response.json()).toMatchObject({
       code: 'validation_failed',
       issues: [{ path: 'did', message: 'an event DID is required' }],
     })
   })
 
-  // The server fn answered a miss with null for a route that renders a
-  // not-found page; over HTTP that is a 404. It stays dynamic either way — an
-  // event that lands moments later must not be 404 from the edge all window.
   it('answers a miss 404, and never pins it at the edge', async () => {
     const response = await app.request(`/v1/events/${VENUE}/never-published`)
 

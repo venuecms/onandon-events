@@ -39,8 +39,7 @@ export const loginRoute = createRoute({
   request: { body: jsonBody(loginInputInputSchema, LOGIN_EXAMPLE) },
   responses: {
     ...CSRF_PROBLEM,
-    // No 401. Starting a sign-in cannot require one, and `startLogin` reports
-    // a handle it could not resolve inside its own result rather than failing.
+    // No 401: `startLogin` reports an unresolvable handle inside its result.
     ...BAD_REQUEST_PROBLEM,
     200: json(
       'The authorization URL to send the browser to, or why we could not mint one',
@@ -93,11 +92,7 @@ export const localeRoute = createRoute({
   method: 'get',
   path: '/v1/viewer/locale',
   tags: [VIEWER_TAG],
-  // Not SESSION_OPTIONAL: the handler reads the locale off the headers and
-  // never touches the session, so there is no cookie for a caller to send, and
-  // with no request schema there is no 400 either. It still may not be cached
-  // publicly — it varies by viewer — which is a different question from who
-  // may call it.
+  // Not SESSION_OPTIONAL: it never touches the session. Still uncacheable, since it varies by viewer.
   security: PUBLIC,
   summary: 'The language for this request, from its cookie and Accept-Language',
   middleware: [noStore()],
@@ -107,12 +102,8 @@ export const localeRoute = createRoute({
 })
 
 /**
- * The two session reads are deliberately asymmetric, and apps/web's header and
- * login page have always depended on it: `/v1/viewer` is the cheap cookie→KV
- * read, so it can lag a grant that has just died, while `/v1/auth/session`
- * restores the grant. The strict answer is what the login page gates on — a
- * cookie whose grant is dead must not redirect the viewer away from the one
- * page that can repair it.
+ * Deliberately asymmetric: `/v1/viewer` is the cheap cookie→KV read and can lag a dead grant, while
+ * `/v1/auth/session` restores it. The login page gates on the strict one so a dead grant can still reach it.
  */
 export function registerAuthRoutes(app: OpenAPIHono<ApiEnv>): void {
   app.openapi(loginRoute, async (c) => {
@@ -132,10 +123,7 @@ export function registerAuthRoutes(app: OpenAPIHono<ApiEnv>): void {
 
   app.openapi(viewerRoute, async (c) => c.json(await c.var.viewerUser(), 200))
 
-  // No session read at all — the locale is off the headers — so this one
-  // answers the same whether or not a viewer is signed in. It still may not be
-  // cached publicly: it varies by viewer, and a shared entry would hand one
-  // viewer's language to everyone behind the same edge node.
+  // Never cached publicly: a shared entry would hand one viewer's language to everyone behind the edge.
   app.openapi(localeRoute, (c) =>
     c.json({ locale: localeFromRequest(c.req.raw) }, 200),
   )

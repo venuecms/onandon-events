@@ -11,10 +11,6 @@ import type {
 } from '@onandon/events-contracts'
 import type { ApiApp } from '../app.ts'
 
-// The public half of a venue page, as four reads. The rule they share with the
-// feed: an answer about one DID that the index cannot yet make is never pinned
-// at the edge, because the venue's first event may land a second from now.
-
 const NOW = Date.parse('2026-10-03T12:00:00.000Z')
 const VENUE = 'did:plc:venue'
 const UNKNOWN = 'did:plc:nobodyhere'
@@ -36,8 +32,7 @@ const EVENTS = [
 
 let app: ApiApp
 
-// `globalThis.fetch` is the appview, and a spy on it outlives the file that
-// set it: vitest reuses a worker, and the global is the worker's.
+// The fetch spy outlives the file: vitest reuses the worker, and the global is the worker's.
 afterEach(() => {
   vi.restoreAllMocks()
 })
@@ -64,9 +59,6 @@ describe('GET /v1/venues/{did}', () => {
     })
   })
 
-  // Not a 404: "this index has not seen you publish" is a fact about the
-  // index, and the venue account itself reaches its own identity through the
-  // viewer half with this answer in hand.
   it('answers a DID it has never indexed with known: false', async () => {
     const response = await app.request(`/v1/venues/${UNKNOWN}`)
 
@@ -82,8 +74,6 @@ describe('GET /v1/venues/{did}', () => {
     })
   })
 
-  // An appview blip on an unclaimed venue would otherwise pin a page titled by
-  // bare DID at the edge for the whole window.
   it('leaves an unknown venue dynamic', async () => {
     expect(cdnPolicy(await app.request(`/v1/venues/${UNKNOWN}`))).toBeNull()
   })
@@ -121,8 +111,6 @@ describe('GET /v1/venues/{did}/events', () => {
     expect(cdnPolicy(response)).toContain('s-maxage')
   })
 
-  // The DID is the path's and the page is the query's, which is the one shape
-  // the venueEventsRequest schema cannot describe on its own.
   it('reads the cursor and limit off the query string', async () => {
     const first = (await (
       await app.request(`/v1/venues/${VENUE}/events?limit=1`)
@@ -148,9 +136,6 @@ describe('GET /v1/venues/{did}/events', () => {
     })
   })
 
-  // Unlike the feed, "empty" here is a claim about one DID, not about the
-  // store: a venue whose first event lands a moment from now would otherwise
-  // be answered "no events" from the edge for the whole window.
   it('leaves a venue with no events dynamic', async () => {
     expect(
       cdnPolicy(await app.request(`/v1/venues/${UNKNOWN}/events`)),
@@ -193,8 +178,6 @@ describe('GET /v1/venues/{did}/news', () => {
     expect(cdnPolicy(response)).toContain('s-maxage')
   })
 
-  // Degraded, not "no posts": the rail offers a retry on a feed it could not
-  // read and an empty state on an account that posted nothing.
   it('reports a feed it could not read as degraded, and never caches it', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response('nope', { status: 500 }),

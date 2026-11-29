@@ -6,10 +6,6 @@ import { CalendarExport } from './calendar-export'
 import { publicApiBaseUrl } from '#/lib/api/base-url'
 import type { Root } from 'react-dom/client'
 
-// The URLs a viewer hands to a calendar app or a feed reader. They are kept
-// where they are pasted, so which origin they name is the whole of what
-// matters here — and both documents are the API's now.
-
 vi.mock('#/lib/api/base-url', () => ({ publicApiBaseUrl: vi.fn() }))
 vi.mock('#/lib/i18n/context', () => ({
   useTranslate: () => (key: string) => key,
@@ -59,8 +55,6 @@ describe('CalendarExport', () => {
     )
   })
 
-  // The proxied deployment: the API answers under this hostname, so the URL is
-  // this origin — which is also every subscription handed out before the move.
   it('falls back to the origin the viewer is on', () => {
     vi.mocked(publicApiBaseUrl).mockReturnValue('')
 

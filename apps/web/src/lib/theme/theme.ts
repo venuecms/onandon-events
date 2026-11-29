@@ -1,17 +1,12 @@
-// The viewer's theme: an ink colour used in place of black, and dark mode.
-// Stored in the browser rather than a cookie because pages are cached publicly,
-// so the server can't vary its HTML by viewer. THEME_INIT_SCRIPT applies both
-// before first paint.
+// Stored in the browser, not a cookie: pages are cached publicly, so the HTML
+// can't vary by viewer. THEME_INIT_SCRIPT applies it before first paint.
 const INK_KEY = 'venue-ink'
 const DARK_KEY = 'venue-dark'
 const HEX = /^#[0-9a-f]{6}$/i
 
-// Mirror --ink-default in styles.css, for the picker's starting value. That
-// token rather than --foreground because it is the one the picker overrides:
-// --foreground is an alias of it until the viewer picks something.
+// Mirrors --ink-default in styles.css (the token the picker overrides).
 const DEFAULT_INK_LIGHT = '#1c1c17'
 const DEFAULT_INK_DARK = '#ecece6'
-// Relative luminance of --background in each mode.
 const PAPER_LUMINANCE_LIGHT = 0.956 // #fafafa
 const PAPER_LUMINANCE_DARK = 0.007 // #141412
 
@@ -30,12 +25,10 @@ export function readInk(): string | null {
   }
 }
 
-// The document, not storage: it still holds the choice when storage is blocked.
 export function isDark(): boolean {
   return document.documentElement.classList.contains('dark')
 }
 
-// Both setters apply even if storage is blocked, so the choice holds for this page.
 export function setInk(color: string | null): void {
   const root = document.documentElement
   if (color) {
@@ -49,7 +42,6 @@ export function setInk(color: string | null): void {
     if (color) localStorage.setItem(INK_KEY, color)
     else localStorage.removeItem(INK_KEY)
   } catch {
-    // Private windows and blocked site data: nothing to persist to.
   }
 }
 
@@ -59,11 +51,9 @@ export function setDark(dark: boolean): void {
     if (dark) localStorage.setItem(DARK_KEY, '1')
     else localStorage.removeItem(DARK_KEY)
   } catch {
-    // As above.
   }
 }
 
-// WCAG contrast of this colour on the page, to warn before text gets lost.
 export function paperContrast(color: string, dark: boolean): number {
   const channel = (start: number) => {
     const c = parseInt(color.slice(start, start + 2), 16) / 255

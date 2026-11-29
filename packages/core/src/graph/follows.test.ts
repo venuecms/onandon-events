@@ -9,8 +9,6 @@ import type { CachedFollowed, FollowedPublisherDeps } from './follows.ts'
 
 const VIEWER = 'did:plc:viewer'
 
-// A fake of the cache's two halves plus the two reads behind them, so the
-// read-through policy can be asserted without a redis or a Postgres.
 function fakeCache(seed: Record<string, CachedFollowed> = {}) {
   const store = new Map<string, CachedFollowed>(Object.entries(seed))
   const asked: Array<{ viewer: string; publishers: string[] }> = []
@@ -42,13 +40,9 @@ function fakeCache(seed: Record<string, CachedFollowed> = {}) {
 }
 
 describe('loadFollowedPublishers (VEN-1086)', () => {
-  // The in-process layer outlives a single call by design, so each case gets a
-  // clean one.
   beforeEach(resetFollowsMemory)
 
   it("asks the appview about the store's publishers, not about the viewer's follows", async () => {
-    // The batch is bounded by our own catalogue, so it is the same size for a
-    // viewer following five accounts and one following five thousand.
     const { deps, asked } = fakeCache()
     expect(await loadFollowedPublishers(VIEWER, deps(['did:plc:a']))).toEqual([
       'did:plc:a',
@@ -65,8 +59,6 @@ describe('loadFollowedPublishers (VEN-1086)', () => {
   })
 
   it('keeps a stored hit in this process too', async () => {
-    // Or the memory layer only ever holds what this instance resolved itself,
-    // and a redis slower than its timeout still costs the full fan-out.
     const { deps } = fakeCache({ [VIEWER]: { dids: ['did:plc:a'] } })
     await loadFollowedPublishers(VIEWER, deps(['did:plc:b']))
     expect(await cachedFollowedPublishers(VIEWER, async () => null)).toEqual([
@@ -75,8 +67,6 @@ describe('loadFollowedPublishers (VEN-1086)', () => {
   })
 
   it('does not give a stored hit a fresh full lifetime in this process', async () => {
-    // The entry carries no expiry, so remembering it for the full TTL would let
-    // an answer read near the end of its life serve for a second TTL.
     const { deps } = fakeCache({ [VIEWER]: { dids: ['did:plc:a'] } })
     await loadFollowedPublishers(VIEWER, deps(['did:plc:b']))
     vi.useFakeTimers()
@@ -102,7 +92,6 @@ describe('loadFollowedPublishers (VEN-1086)', () => {
   })
 
   it('keeps an empty answer, which is real for an account that follows no publishers', async () => {
-    // Unlike cache.ts's falsy rule: the answer is stable for a new account.
     const { deps, writes } = fakeCache()
     expect(await loadFollowedPublishers(VIEWER, deps([]))).toEqual([])
     expect(writes).toEqual([{ did: VIEWER, value: { dids: [] } }])
@@ -117,25 +106,18 @@ describe('loadFollowedPublishers (VEN-1086)', () => {
   })
 
   it('does not cache the answer when the store had no publishers to ask about', async () => {
-    // An empty store is mid-backfill or just-trimmed, not a fact about this
-    // viewer, and caching it would hold the friend leg shut for the full TTL
-    // with nothing reporting the leg as degraded.
     const { deps, writes } = fakeCache()
     await loadFollowedPublishers(VIEWER, deps(['did:plc:a'], []))
     expect(writes).toEqual([])
   })
 
   it('still caches a genuinely empty answer, which is about the viewer', async () => {
-    // The distinction the case above rests on: publishers exist and the viewer
-    // follows none of them.
     const { deps, writes } = fakeCache()
     await loadFollowedPublishers(VIEWER, deps([], ['did:plc:a']))
     expect(writes).toEqual([{ did: VIEWER, value: { dids: [] } }])
   })
 
   it('throws when the check fails with nothing cached — unknown, not empty', async () => {
-    // The caller turns this into a feed leg it owns up to, not one that
-    // quietly claims the viewer follows nobody.
     const { deps } = fakeCache()
     await expect(
       loadFollowedPublishers(VIEWER, deps(new Error('appview down'))),
@@ -143,8 +125,6 @@ describe('loadFollowedPublishers (VEN-1086)', () => {
   })
 
   it('throws when the publisher read fails, rather than asking about nobody', async () => {
-    // Collapsing into "there are no publishers" would cache an empty answer
-    // indistinguishable from a viewer who follows none of them.
     const { deps, asked } = fakeCache()
     await expect(
       loadFollowedPublishers(VIEWER, deps([], new Error('pg down'))),
@@ -161,9 +141,6 @@ describe('loadFollowedPublishers (VEN-1086)', () => {
   })
 
   it('stores a slow batch as a failure on a shorter clock', async () => {
-    // It has to be stored — this is the failure that costs the whole budget, so
-    // unstored it would be re-paid on every render and by every fresh instance —
-    // but on its own clock, so a moment of slowness is not a minute of dark leg.
     const { deps, ttls } = fakeCache()
     await expect(
       loadFollowedPublishers(VIEWER, deps(new RelationshipsBudgetError())),
@@ -180,8 +157,6 @@ describe('loadFollowedPublishers (VEN-1086)', () => {
   })
 
   it('does not arm the appview backoff for a store failure', async () => {
-    // A Postgres hiccup is not the appview's failure, and latching the breaker
-    // for it would keep the leg off for a minute after the store recovered.
     const { deps, writes, asked } = fakeCache()
     const storeDown = deps([], new Error('pg down'))
     await expect(loadFollowedPublishers(VIEWER, storeDown)).rejects.toThrow(
@@ -195,8 +170,6 @@ describe('loadFollowedPublishers (VEN-1086)', () => {
   })
 
   it('backs off in this process too, for the redis that cannot store it', async () => {
-    // The case the stored entry cannot cover: a redis that is down loses the
-    // write, so without this every render re-pays the whole appview fan-out.
     const { deps, asked } = fakeCache()
     const noRedis = {
       ...deps(new Error('appview down')),
@@ -213,8 +186,6 @@ describe('loadFollowedPublishers (VEN-1086)', () => {
   })
 
   it('still prefers a stored answer another instance wrote during the backoff', async () => {
-    // The breaker is checked after the read: it exists to spare the appview,
-    // not to withhold an answer that is already there.
     const { deps, store } = fakeCache()
     const failing = { ...deps(new Error('appview down')) }
     await expect(loadFollowedPublishers(VIEWER, failing)).rejects.toThrow()
@@ -223,8 +194,6 @@ describe('loadFollowedPublishers (VEN-1086)', () => {
   })
 
   it('throws on a remembered failure without re-asking', async () => {
-    // Still a throw: the entry exists to stop the re-ask, not to invent an
-    // answer.
     const { deps, asked } = fakeCache({ [VIEWER]: { failed: true } })
     await expect(
       loadFollowedPublishers(VIEWER, deps(['did:plc:a'])),
@@ -262,9 +231,6 @@ describe('loadFollowedPublishers (VEN-1086)', () => {
   })
 
   it('clears the in-flight entry when the check rejects', async () => {
-    // Or one appview blip outlives even the backoff entry. readCached answers
-    // null and the memory layer is cleared between the calls, so the in-flight
-    // map is the only thing either could be held by.
     const asked: string[] = []
     const failing: FollowedPublisherDeps = {
       loadPublishers: async () => ['did:plc:a'],
@@ -286,8 +252,6 @@ describe('loadFollowedPublishers (VEN-1086)', () => {
   })
 
   it('answers a second read from this process, without touching redis', async () => {
-    // A redis slower than REDIS_TIMEOUT_MS reads as a miss, and a miss here is
-    // the whole appview fan-out on the critical path.
     const { deps, asked, publisherReads } = fakeCache()
     const noRedis = {
       ...deps(['did:plc:a']),
@@ -301,8 +265,6 @@ describe('loadFollowedPublishers (VEN-1086)', () => {
   })
 
   it("counts this process's own answer as warm", async () => {
-    // Or a redis slower than its timeout would hide an answer this instance
-    // already has, and /activity would lose the widening it paid for.
     const { deps } = fakeCache()
     const noRedis = {
       ...deps(['did:plc:a']),
@@ -316,8 +278,6 @@ describe('loadFollowedPublishers (VEN-1086)', () => {
   })
 
   it('reads the warm answer without launching the fan-out', async () => {
-    // What /activity passes: paying the appview batch and then not waiting for
-    // it would cache nothing, since the function may freeze on responding.
     const asked: string[] = []
     expect(
       await cachedFollowedPublishers(VIEWER, async (did) => {
@@ -329,8 +289,6 @@ describe('loadFollowedPublishers (VEN-1086)', () => {
   })
 
   it('reads a miss and a remembered failure alike as no answer', async () => {
-    // Null rather than empty: the caller skips its widening instead of taking
-    // "follows nobody" as a fact.
     expect(await cachedFollowedPublishers(VIEWER, async () => null)).toBeNull()
     expect(
       await cachedFollowedPublishers(VIEWER, async () => ({ failed: true })),

@@ -5,11 +5,6 @@ import { clearDbSeam, installDbSeam, pgliteDb } from '../test/pglite.ts'
 import type { DbClient } from './schema.ts'
 import type { getDb as GetDb } from './client.ts'
 
-// Real SQL against a real (WASM) Postgres, applied from the same
-// supabase/migrations/ files `supabase db push` ships: the schema's
-// constraints, upsert conflict targets and generated tsvector columns behave
-// here exactly as they will on the deployed database — no fake to drift.
-
 let lite: PGlite
 
 beforeEach(() => {
@@ -32,10 +27,6 @@ describe('the migrated schema', () => {
     expect(rows[0].indexdef).toContain('lower(mode)')
   })
 
-  // Supabase serves `public` over PostgREST, so a table reachable by the
-  // project's anon key is readable and writable by anyone holding it. RLS on
-  // with no policy is what closes that; apps/api owns the tables and so is
-  // never subject to it.
   it('leaves no table of the store exposed to PostgREST', async () => {
     await applyMigrations(lite)
     const db = pgliteDb(lite)
@@ -123,8 +114,6 @@ describe('event store schema', () => {
     )
   }
 
-  // The one text-search query shape the store will use, centralized so the
-  // contract (simple config, prefix syntax) lives in one place.
   async function searchHits(
     table: 'events' | 'event_extras',
     column: 'uri' | 'did',
@@ -195,12 +184,8 @@ describe('event store schema', () => {
          order by coalesce(starts_at, 'infinity'::timestamptz), uri`,
         [t, uri],
       )
-    // Cursor sitting on the last dated event must still reach the undated
-    // row — with a raw (starts_at, uri) comparison the NULL row would be
-    // unreachable from any cursor, VEN-971's "missing by construction".
     const afterDated = await page('2026-11-06T20:00:00.000Z', uriOf('rk2'))
     expect(afterDated.rows.map((r) => r.uri)).toEqual([uriOf('rk3')])
-    // And a cursor inside the undated run is expressible too.
     const afterUndated = await page('infinity', uriOf('rk3'))
     expect(afterUndated.rows).toEqual([])
   })
@@ -220,9 +205,7 @@ describe('event store schema', () => {
   })
 
   it('answers the artist facet as the union of record and sidecar credits', async () => {
-    // Record-half only: a locally-authored event carrying its own credits.
     await insertEvent({ artist_names: ['kali malone'] })
-    // Sidecar-half only: an atproto event whose credits live in extras.
     await insertEvent({ rkey: 'rk2', uri: uriOf('rk2') })
     await db.query(
       `insert into event_extras (did, rkey, artists, artist_names, search_text)
@@ -280,9 +263,6 @@ describe('event store schema', () => {
   })
 
   it('leaves the sidecar venue name null when a write omits it', async () => {
-    // Nullable with no default: a sidecar whose publisher emits no `venue` has
-    // to read as naming no venue, not as an empty string the display rule
-    // would then have to undo.
     await db.query(
       `insert into event_extras (did, rkey, artists, artist_names, search_text)
        values ($1, $2, '[]'::jsonb, '{}', '')`,
@@ -314,8 +294,7 @@ describe('event store schema', () => {
       presence_failed: boolean
     }>(`select pds, pds_at_ms, synced_at_ms, presence_failed from repo_state`)
     expect(rows[0].pds).toBe('https://pds.example')
-    // bigint comes back as a string from pg's default parser; either way the
-    // numeric value must survive exactly.
+    // pg's default parser returns bigint as a string.
     expect(Number(rows[0].synced_at_ms)).toBe(syncedAt)
     expect(Number(rows[0].pds_at_ms)).toBe(syncedAt - 5)
     expect(rows[0].presence_failed).toBe(false)
@@ -388,10 +367,6 @@ describe('getDb', () => {
     expect(rows[0].count).toBe('0')
   })
 
-  // The schema is `supabase db push`'s job, not a request's. Handing back a
-  // connection to an unmigrated database is the whole point: a deploy that
-  // runs ahead of its push has to fail on the missing relation rather than
-  // create one, or the two copies of the schema diverge with nobody told.
   it('does no DDL of its own', async () => {
     let queries = 0
     const inner = pgliteDb(lite)
@@ -409,13 +384,6 @@ describe('getDb', () => {
   })
 })
 
-// The deploy leans on this: there is no in-place upgrade from the seven
-// hand-rolled migrations the live database was built by to this baseline, so
-// pointing `supabase db push` at that database has to refuse rather than
-// half-apply. The baseline creating its tables outright is what refuses —
-// `if not exists` would instead report success over live data, having enabled
-// RLS on five tables it did not create. apps/api/DEPLOY.md §0 states the
-// refusal; this is the assertion that it is true.
 describe('the baseline, pushed at a database that already has the schema', () => {
   it('refuses, having applied nothing', async () => {
     await applyMigrations(lite)
@@ -425,8 +393,6 @@ describe('the baseline, pushed at a database that already has the schema', () =>
 
     await expect(applyMigrations(lite)).rejects.toThrow(/already exists/)
 
-    // Each file is one statement batch, so the failure takes the whole file
-    // with it rather than leaving a partial schema behind.
     const after = await lite.query<{ count: number }>(
       `select count(*)::int as count from pg_tables where schemaname = 'public'`,
     )

@@ -32,16 +32,12 @@ describe('DEFAULT_CITIES', () => {
   it('carries coordinates the geo filter can use', () => {
     for (const city of DEFAULT_CITIES) {
       expect(usableCoords(city.lat, city.lng)).toBe(true)
-      // Already at the precision the URL keeps, so picking a default city
-      // and reading the params back recognizes the same point.
       expect(coordParam(city.lat)).toBe(city.lat)
       expect(coordParam(city.lng)).toBe(city.lng)
     }
   })
 
   it('places each city at its real centre', () => {
-    // A transposed or mistyped pair is silent — it just searches the wrong
-    // place — so the two hemispheres are pinned per city.
     const expected: Record<string, { ns: 'N'; ew: 'E' | 'W' }> = {
       'Los Angeles': { ns: 'N', ew: 'W' },
       'New York': { ns: 'N', ew: 'W' },
@@ -71,7 +67,6 @@ describe('defaultCityOptions', () => {
     expect(options.map((o) => o.value)).toEqual(
       DEFAULT_CITIES.map((c) => c.value),
     )
-    // CityFilter.pickCity drops an option with no coordinates on the floor.
     for (const option of options) {
       expect(option.lat).toEqual(expect.any(Number))
       expect(option.lng).toEqual(expect.any(Number))
@@ -118,8 +113,6 @@ describe('cityOptionsForQuery', () => {
   const bergen = { value: 'Bergen', count: 2, lat: 60.3913, lng: 5.3221 }
 
   it('keeps a curated city the store has never heard of', () => {
-    // The regression this exists for: Copenhagen is offered, the viewer types
-    // towards it, and an empty store used to answer "No matches."
     expect(cityOptionsForQuery([], 'cop', 20).map((o) => o.value)).toEqual([
       'Copenhagen',
     ])
@@ -137,11 +130,6 @@ describe('cityOptionsForQuery', () => {
     ])
   })
 
-  // Since VEN-1085 a pick writes the store and nothing else, so a row that
-  // cannot be stored is a row that does nothing when pressed. collectCities
-  // averages a locality's event coordinates, which lands on the 0,0 sentinel
-  // when none of them carry any — and locationCoords range-checks nothing, so
-  // one bad record can put the average off the globe.
   it('drops a store city it cannot place', () => {
     const nowhere = { value: 'Gothenburg', count: 3, lat: 0, lng: 0 }
     const offWorld = { value: 'Gothenburg', count: 3, lat: 999, lng: 11.97 }
@@ -151,19 +139,15 @@ describe('cityOptionsForQuery', () => {
         cityOptionsForQuery([option], 'goth', 20).map((o) => o.value),
       ).toEqual([])
     }
-    // The real one is still offered.
     expect(
       cityOptionsForQuery([gothenburg], 'goth', 20).map((o) => o.value),
     ).toEqual(['Gothenburg'])
   })
 
   it('offers the store’s own cities under the curated matches', () => {
-    // 'g' prefixes no curated city — and, of the store's two, only
-    // Gothenburg's own token.
     expect(
       cityOptionsForQuery([gothenburg, bergen], 'g', 20).map((o) => o.value),
     ).toEqual(['Gothenburg'])
-    // A curated match leads a store one that matches just as well.
     expect(
       cityOptionsForQuery([bergen], 'ber', 20).map((o) => o.value),
     ).toEqual(['Berlin', 'Bergen'])
@@ -173,8 +157,6 @@ describe('cityOptionsForQuery', () => {
     const drifted = { value: 'berlin', count: 40, lat: 52.4, lng: 13.6 }
     const options = cityOptionsForQuery([drifted], 'berlin', 20)
     expect(options).toHaveLength(1)
-    // The curated spelling and centre win, so narrowing towards a default
-    // city lands on the same point the opening list would have applied.
     expect(options[0]).toEqual({
       value: 'Berlin',
       count: 0,
@@ -184,10 +166,6 @@ describe('cityOptionsForQuery', () => {
   })
 
   it('does not list a city twice over a diacritic', () => {
-    // The store carries localities verbatim, so the ASCII spelling of a
-    // curated city is the common case, not a corner one. Matched on folded
-    // tokens, it has to dedupe on them too — otherwise "malmo" offered
-    // "Malmö" and "Malmo" as two cities on two different centres.
     const stored = { value: 'Malmo', count: 9, lat: 55.58, lng: 13.05 }
     const options = cityOptionsForQuery([stored], 'malmo', 20)
     expect(options).toHaveLength(1)
@@ -215,8 +193,6 @@ describe('cityOptionsForQuery', () => {
   })
 
   it('still answers from the curated list with no store half at all', () => {
-    // The picker's offline/failed-request path: it merges client-side, so a
-    // dead facet request costs the store's cities, not the whole list.
     expect(
       cityOptionsForQuery([], 'sto', CITY_PICKER_LIMIT).map((o) => o.value),
     ).toEqual(['Stockholm'])
@@ -230,9 +206,6 @@ describe('cityOptionsForQuery', () => {
   })
 
   it('names a store city once however the store spells it', () => {
-    // collectCities groups localities by toLowerCase, so two spellings of one
-    // city are two of its options — on two different centres, neither of them
-    // curated.
     const options = cityOptionsForQuery(
       [
         { value: 'Göteborg', count: 5, lat: 57.7089, lng: 11.9746 },
@@ -245,10 +218,6 @@ describe('cityOptionsForQuery', () => {
   })
 
   it('drops a store city the query has moved past', () => {
-    // The picker holds the previous keystroke's options while the next
-    // request is in flight (keepPreviousData), so the store's half has to be
-    // matched against the query being merged under, not trusted as matching
-    // it: "ber" fetched Bergen, and under "berl" it is no longer an answer.
     expect(
       cityOptionsForQuery([bergen], 'ber', CITY_PICKER_LIMIT).map(
         (o) => o.value,

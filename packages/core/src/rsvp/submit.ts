@@ -6,10 +6,6 @@ import { clearRsvp, resolveSubject, setRsvp } from './rsvp.ts'
 import type { ReadViewerSession } from '../auth/viewer.ts'
 import type { RsvpInput, ViewerRsvpSelection } from '@onandon/events-contracts'
 
-// Reading the viewer's RSVP lives in readViewerEventState: it shares a session
-// restore with the curation read, and the event page fetches both off the
-// navigation's critical path (VEN-861).
-
 export async function submitRsvp(
   getSession: ReadViewerSession,
   data: RsvpInput,
@@ -27,10 +23,7 @@ export async function submitRsvp(
   const subject = await resolveSubject(event)
   if (!subject)
     throw new SubjectNotFoundError('Could not resolve the event record')
-  // resolveSubject went to the owning PDS for this cid; write it back
-  // so the next RSVP (or anyone else's) skips that round trip. Pure
-  // optimization — it runs alongside the user-visible PDS write and
-  // the RSVP must not fail on it.
+  // Best-effort cache of the recovered cid; must not fail the RSVP.
   const cidWriteBack = event.cid
     ? null
     : setEventCid(event.uri, subject.cid).catch((error) =>
@@ -43,17 +36,9 @@ export async function submitRsvp(
     new Date(),
     data.knownRkey,
   )
-  // Awaited so the write isn't abandoned on serverless freeze — but only
-  // within a budget: the write-back now carries a Postgres mirror leg
-  // (VEN-972), and a wedged database must not stall an RSVP that already
-  // landed on the user's PDS. An abandoned write-back is re-recovered from
-  // the owning PDS the next time an RSVP needs this event's cid.
+  // Budgeted so a wedged database can't stall an RSVP already on the PDS.
   if (cidWriteBack) await awaitWithBudget(cidWriteBack, 3_000)
-  // rkeyFromUri degrades to '' on a malformed create response; report
-  // that as "unknown" (omitted) so the next submit rescans instead of
-  // trusting a false "no record exists".
-  // `degraded: false` either way: a confirmed write is an answer about
-  // the viewer's RSVP even when the response didn't name the record.
+  // An empty rkey (malformed create response) is omitted, so the next submit rescans.
   return rsvp.rkey
     ? { status: rsvp.status, rkey: rsvp.rkey, degraded: false }
     : { status: rsvp.status, degraded: false }

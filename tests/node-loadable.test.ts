@@ -4,18 +4,6 @@ import { join, relative, sep } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { REPO_ROOT } from './workspace-layout'
 
-// apps/api runs under plain `node`, which strips types rather than compiling
-// them. A construct that only erases by generating code — a parameter
-// property, an enum, a namespace — is an `ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX`
-// at import time, and it takes the whole service down with it. Every other
-// toolchain here compiles, so nothing else notices and the failure arrives as
-// a boot that never happens.
-//
-// Both packages the service loads at runtime, not just its own source: the
-// constraint belongs to whatever ends up in that process.
-//
-// Node's own stripper is the judge, not a list of constructs: the list is
-// exactly what would go stale.
 const LOADED_BY_THE_API = [
   'apps/api/src',
   'packages/core/src',
@@ -32,7 +20,6 @@ function sourcesUnder(dir: string): Array<string> {
     }
   }
   walk(join(REPO_ROOT, dir))
-  // Tests and the fixtures they import run under vitest, which compiles.
   return out.filter((path) => {
     const name = relative(join(REPO_ROOT, dir), path)
     return !name.endsWith('.test.ts') && !name.startsWith(`test${sep}`)

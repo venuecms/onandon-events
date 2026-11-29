@@ -65,8 +65,6 @@ describe('pickedInstant', () => {
     expect(pickedInstant('')).toBeUndefined()
   })
 
-  // The picker's value has no offset, so the instant depends on the zone the
-  // browser is in — which is the zone the viewer picked it in.
   it('reads the picker as a wall clock in the viewer zone', () => {
     expect(pickedInstant('2026-12-01T20:00')).toBe(
       new Date(2026, 11, 1, 20, 0).toISOString(),
@@ -79,11 +77,7 @@ describe('pickedInstant', () => {
 })
 
 describe('earliestStart', () => {
-  // The bound is the index's horizon, written the way a datetime-local input
-  // compares `min`: a zero-padded local wall clock with no zone. Asserted as a
-  // round trip rather than against a literal, because the literal would be the
-  // suite's own timezone — and a month back crosses a DST boundary in most of
-  // them.
+  // A round trip, not a literal: the literal would depend on the suite's own timezone.
   it.each([
     ['a date that needs no padding', new Date(2026, 10, 17, 9, 5)],
     ['one where every field does', new Date(2026, 1, 3, 4, 5)],
@@ -98,9 +92,6 @@ describe('earliestStart', () => {
     },
   )
 
-  // The server re-checks the horizon against the clock at submit time, so the
-  // earliest date the picker offers has to still be inside it after the viewer
-  // has filled in the rest of the form.
   it('leaves slack inside the horizon the server enforces', () => {
     const now = new Date(2026, 10, 17, 9, 5)
     const horizon =
@@ -111,8 +102,6 @@ describe('earliestStart', () => {
 })
 
 describe('latestStart', () => {
-  // A slipped digit in the year field gives `+020267-…`, which the contract
-  // refuses as no date at all — so the ceiling is where the viewer can see it.
   it('is years ahead, in the same form as the floor', () => {
     const now = new Date(2026, 10, 17, 9, 5)
     const value = latestStart(now)
@@ -121,8 +110,6 @@ describe('latestStart', () => {
     expect(Number(value.slice(0, 4))).toBe(2036)
   })
 
-  // The ceiling has to be a date the input can parse, or the browser ignores
-  // it and the constraint it exists to apply never runs.
   it('is a value the picker itself accepts', () => {
     expect(pickedInstant(latestStart(new Date(2026, 10, 17)))).toBeDefined()
   })
@@ -146,8 +133,6 @@ describe('composeInput', () => {
     })
   })
 
-  // The same rule composeIssue reports beside the field, read here as the one
-  // thing the submit button is allowed to turn on.
   it.each([
     ['an end with no start', { endsAt: '2026-12-01T23:00' }],
     [
@@ -187,8 +172,6 @@ describe('composeInput', () => {
     })
   })
 
-  // The form and the schema are the same contract seen from two sides: a draft
-  // the form accepts must not be one the server rejects.
   it('produces a request the contract accepts', () => {
     const input = composeInput(
       draft({
@@ -230,8 +213,6 @@ describe('composeIssue', () => {
     )
   })
 
-  // A start the picker's own `min`/`max` refuses, and that the server re-checks
-  // against the live horizon. Not this function's to report.
   it('says nothing about a start that names no time', () => {
     expect(
       composeIssue(draft({ startsAt: 'whenever', endsAt: '2026-12-01T23:00' })),
@@ -246,8 +227,6 @@ describe('the location line and the place it resolved', () => {
     ).toMatchObject({ location: 'Fylkingen', place: PLACE })
   })
 
-  // A plain street address has no venue name, and the formatted line is both
-  // too long for the field and wrong as the record's name for the place.
   it('keeps the typed words for a place the provider did not name', () => {
     const address = { ...PLACE, name: undefined }
     expect(
@@ -255,8 +234,6 @@ describe('the location line and the place it resolved', () => {
     ).toMatchObject({ location: '20 west 34th st', place: address })
   })
 
-  // The hazard this exists for: resolve one address, retype another over it,
-  // and the second name would publish at the first one's coordinates.
   it('drops the pin when the line is typed over', () => {
     const picked = pickPlace(draft(), PLACE)
     expect(editLocation(picked, 'Berghain')).toMatchObject({

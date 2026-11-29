@@ -10,8 +10,6 @@ import type { SubjectsCacheDeps } from './viewer-lists.ts'
 const VIEWER = 'did:plc:viewer'
 const COLLECTION = 'app.venue.bookmark'
 
-// A store standing in for redis, so the suite exercises the real two-layer
-// path rather than the memory layer alone.
 function fakeDeps(): SubjectsCacheDeps & { store: Map<string, string> } {
   const store = new Map<string, string>()
   return {
@@ -47,8 +45,6 @@ describe('cachedSubjects', () => {
     const deps = fakeDeps()
     const load = vi.fn(async () => ['at://one'])
 
-    // fetchForYou, fetchForYouFiltered and fetchForYouEarlier all fire from
-    // one loader, each walking both collections.
     const answers = await Promise.all([
       cachedSubjects(VIEWER, COLLECTION, load, deps),
       cachedSubjects(VIEWER, COLLECTION, load, deps),
@@ -176,8 +172,6 @@ describe('invalidateSubjects', () => {
     await cachedSubjects(VIEWER, COLLECTION, async () => ['at://before'], deps)
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
 
-    // Best effort by design: the entry then stands until its TTL, which is what
-    // keeps that TTL short.
     await expect(
       invalidateSubjects(VIEWER, COLLECTION, {
         ...deps,
@@ -209,10 +203,6 @@ describe('invalidateSubjects', () => {
       },
     }
 
-    // The narrow window the post-write check exists for: the walk has finished
-    // and passed the pre-write check, its store write is in flight, and the
-    // save lands inside it — so the write re-creates the key the invalidation
-    // just dropped.
     const reading = cachedSubjects(
       VIEWER,
       COLLECTION,
@@ -234,13 +224,10 @@ describe('invalidateSubjects', () => {
       finishWalk = resolve
     })
 
-    // The feed read starts, then the viewer saves, then the read's walk lands
-    // carrying the collection as it was before the save.
     const inFlight = cachedSubjects(VIEWER, COLLECTION, () => walk, deps)
     await invalidateSubjects(VIEWER, COLLECTION, deps)
     finishWalk(['at://before-the-save'])
 
-    // It still answers its own caller — it is only barred from caching.
     await expect(inFlight).resolves.toEqual(['at://before-the-save'])
     expect(deps.store.size).toBe(0)
 

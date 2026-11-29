@@ -1,22 +1,11 @@
 import { useEffect } from 'react'
 import { startAnalytics } from '#/lib/analytics/client'
 
-// Starts PostHog once, after hydration. Mounted in the root document's
-// shell, which renders once per document and never again on a client
-// navigation, so the effect runs exactly once per page load.
-//
-// In an effect rather than at module scope for two reasons: the SDK needs a
-// `window` and this module is part of the server render, and starting it here
-// keeps it off the hydration path — the dynamic import inside `startAnalytics`
-// is requested only after React has committed (VEN-860).
-//
-// Renders nothing. PostHog captures pageviews itself by watching
-// history.pushState, which is what TanStack Router navigates through, so
-// there is no per-route work for this component to do.
+// Mounted in the document shell, which renders once per page load. In an effect because the SDK needs a
+// `window` and its dynamic import must stay off the hydration path. PostHog tracks pushState navigations itself.
 export function Analytics() {
   useEffect(() => {
-    // Deliberately not awaited and never rejects: a failed load is handled
-    // inside the client and must not become an unhandled rejection.
+    // Never rejects: a failed load is handled inside the client.
     void startAnalytics()
   }, [])
 

@@ -7,17 +7,6 @@ import type { PostActivityUpsert } from './store.ts'
 import type { DbClient } from '../db/schema.ts'
 import type { VenueEvent } from './types.ts'
 
-// The social activity log, which stays in redis by design — bounded, hot and
-// genuinely cache-shaped. Run against both of its legs (a client, and the
-// in-process twin a dev box without redis gets), because the admission gate
-// below is shared and production runs the redis one.
-//
-// The gate asks *Postgres* whether the quoted event is indexed (VEN-980). It
-// used to ask redis, which after the write-path cutover no longer held event
-// keys at all — so every post was judged unindexed and the log pruned itself
-// empty on each sweep. Hence the PGlite fixtures: the events have to live
-// where the gate looks.
-
 const NOW = Date.parse('2026-10-04T12:00:00.000Z')
 const ACTOR = 'did:plc:poster'
 
@@ -78,8 +67,6 @@ describe.each(['memory', 'redis'] as const)('post activity (%s leg)', (leg) => {
   })
 
   it('drops a post whose quoted event is behind the ingest horizon', async () => {
-    // The gate is the serving horizon, not mere row existence: an event the
-    // trim has not reached yet is still not something the feed can join to.
     await store.upsertEvents([
       makeEvent({ cid: 'c1', startsAt: '2024-01-01T00:00:00.000Z' }),
     ])
@@ -99,9 +86,6 @@ describe.each(['memory', 'redis'] as const)('post activity (%s leg)', (leg) => {
   })
 
   it('keeps one live posted member per (actor, event) — newest post wins', async () => {
-    // The reader dedups to one item per (actor, event) anyway; extra
-    // members would only consume log capacity (and let a post-spamming
-    // actor evict everyone else's entries).
     await store.upsertEvents([makeEvent({ cid: 'c1' })])
     await postUpsert()
     await postUpsert({ rkey: 'post2', text: 'again!' })
@@ -189,11 +173,6 @@ describe.each(['memory', 'redis'] as const)('post activity (%s leg)', (leg) => {
   })
 
   it('prunes members whose event left the store behind their back', async () => {
-    // The replay loop does not order a post write against its event's
-    // removal, so a member can be stranded mid-sweep. It is invisible to
-    // readers (joinActivity drops it) but occupies log capacity, so the
-    // trim's prune pass bounds its life to one cron interval — asking
-    // Postgres, now that the events live there.
     await store.upsertEvents([makeEvent({ cid: 'c1' })])
     await postUpsert()
     await db.query(`delete from events`)
@@ -204,8 +183,6 @@ describe.each(['memory', 'redis'] as const)('post activity (%s leg)', (leg) => {
 
   it('applies concurrent writes for one record in call order', async () => {
     await store.upsertEvents([makeEvent({ cid: 'c1' })])
-    // Fire without awaiting, like the replay loop does: the chain must keep
-    // the delete after the upsert, or a removed post resurrects as a ghost.
     await Promise.all([postUpsert(), store.deletePostActivity(ACTOR, 'post1')])
     expect(
       (await store.loadSocialActivity()).filter((e) => e.actor === ACTOR),

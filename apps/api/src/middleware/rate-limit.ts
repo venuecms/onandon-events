@@ -4,6 +4,7 @@ import { cronSecret, knob } from '@onandon/events-core/config'
 import { SESSION_COOKIE_NAME } from '@onandon/events-core/auth/cookie'
 import { cookieValue } from '@onandon/events-core/http/cookies'
 import { consumeRateToken } from '@onandon/events-core/http/rate-limit'
+import { heldByASharedCache } from '../cache-policy.ts'
 import { ApiError, problemResponse, toProblem } from '../errors.ts'
 import type { RateCounter } from '@onandon/events-core/http/rate-limit'
 import type { Context } from 'hono'
@@ -78,7 +79,7 @@ export function rateLimit(options: RateLimitOptions = {}) {
 
   return createMiddleware<ApiEnv>(async (c, next) => {
     if (c.req.path === ALWAYS_EXEMPT) return next()
-    if (c.req.path === CRON_PATH && cronSecretConfigured() !== undefined) {
+    if (c.req.path === CRON_PATH && cronSecretConfigured()) {
       return next()
     }
 
@@ -122,11 +123,10 @@ export function rateLimit(options: RateLimitOptions = {}) {
     }
 
     await next()
-    // Never onto a response the CDN will hold, the way `requestId` is not: the
-    // remaining count belongs to the one caller who happened to miss, and
-    // every hit for the rest of the window would be served their budget as its
-    // own.
-    if (c.res.headers.has('cdn-cache-control')) return
+    // Never onto a response a shared cache will hold, the way `requestId` is
+    // not: the remaining count belongs to the one caller who happened to miss,
+    // and every hit until it expires would be served their budget as its own.
+    if (heldByASharedCache(c.res.headers)) return
     for (const [header, value] of Object.entries(headers)) {
       c.res.headers.set(header, value)
     }

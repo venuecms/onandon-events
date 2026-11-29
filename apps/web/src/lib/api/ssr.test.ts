@@ -122,12 +122,18 @@ describe('the SSR client', () => {
       expect(headers['x-client-address']).toBeUndefined()
     })
 
-    it('never sends the address unsigned', () => {
+    // The proxy chain appends, so the first entry is the viewer and the rest
+    // are hops; forwarding the whole header would have the API key a budget on
+    // our own infrastructure's address.
+    it('forwards the viewer out of a proxy chain, not the whole header', () => {
+      process.env.SERVICE_TOKEN = 'a-service-token'
       request = new Request('https://events.example/', {
         headers: { 'x-forwarded-for': '203.0.113.7, 10.0.0.1' },
       })
 
-      expect((client().headers?.() ?? {})['x-client-address']).toBeUndefined()
+      expect((client().headers?.() ?? {})['x-client-address']).toBe(
+        '203.0.113.7',
+      )
     })
   })
 

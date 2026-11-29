@@ -178,6 +178,16 @@ describe('rateLimit', () => {
     expect((await request(instance, '/healthz')).status).toBe(200)
   })
 
+  // `CRON_SECRET=` is what `.env.example` ships and what a cleared dashboard
+  // field sends. `requireCronSecret()` reads it as unset and opens the route,
+  // so this has to read it the same way rather than as "configured".
+  it('reads a blank cron secret as no gate at all', async () => {
+    const instance = app({ reads: 1, cronSecret: () => '' })
+    await request(instance, '/api/cron/replay')
+
+    expect((await request(instance, '/api/cron/replay')).status).toBe(429)
+  })
+
   // The budget belongs to one caller, so a response the CDN holds must not
   // carry it: every hit for the rest of the window would be served that
   // caller's remaining count as its own.
@@ -199,6 +209,42 @@ describe('rateLimit', () => {
     )
     expect(response.headers.get('ratelimit-limit')).toBeNull()
     expect(response.headers.get('ratelimit-remaining')).toBeNull()
+  })
+
+  // The media proxy and the ics/RSS documents write their own policy in plain
+  // `Cache-Control` and never set `CDN-Cache-Control`, so a guard that only
+  // looked for the latter would pin one caller's budget on an image URL the
+  // edge holds for a day.
+  it('puts no budget headers on a plain public cache-control either', async () => {
+    const instance = new Hono<ApiEnv>()
+    instance.use(serviceTokenMiddleware(() => undefined))
+    instance.use(
+      rateLimit({ reads: () => 5, writes: () => 5, count: counting().count }),
+    )
+    instance.get('/api/v2/media/thing', (c) => {
+      c.header('cache-control', 'public, max-age=3600, s-maxage=86400')
+      return c.text('bytes')
+    })
+
+    const response = await request(instance, '/api/v2/media/thing')
+
+    expect(response.headers.get('ratelimit-remaining')).toBeNull()
+  })
+
+  it('still reports the budget on a no-store answer', async () => {
+    const instance = new Hono<ApiEnv>()
+    instance.use(serviceTokenMiddleware(() => undefined))
+    instance.use(
+      rateLimit({ reads: () => 5, writes: () => 5, count: counting().count }),
+    )
+    instance.get('/v1/saved', (c) => {
+      c.header('cache-control', 'no-store')
+      return c.text('mine')
+    })
+
+    const response = await request(instance, '/v1/saved')
+
+    expect(response.headers.get('ratelimit-remaining')).toBe('4')
   })
 
   // `Cookie: atoll_sid=` is a cookie anyone can send, and every caller sending

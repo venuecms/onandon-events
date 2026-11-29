@@ -29,6 +29,27 @@ export class PublicCacheViolation extends Error {
   }
 }
 
+/**
+ * Whether something between us and the viewer may keep this response and serve
+ * it to somebody else.
+ *
+ * What asks is every middleware with a header belonging to *one* request — the
+ * request id, the rate-limit budget — because on a response the edge holds,
+ * that value is served to every later caller as their own.
+ *
+ * Not just `cdn-cache-control`: only `publicCache()` sets that one, and the
+ * routes that write their own policy — the media proxy, the ics and RSS
+ * documents — say `public, …, s-maxage=…` in plain `Cache-Control` and would
+ * slip past a check for it. Erring towards "yes" is the safe direction, since
+ * the cost is a diagnostic header withheld rather than one caller's state
+ * pinned at the edge for a day.
+ */
+export function heldByASharedCache(headers: Headers): boolean {
+  if (headers.has('cdn-cache-control')) return true
+  const policy = headers.get('cache-control')?.toLowerCase() ?? ''
+  return policy.includes('s-maxage') || policy.includes('public')
+}
+
 const CACHEABLE_METHODS = new Set(['GET', 'HEAD'])
 
 /**

@@ -274,9 +274,18 @@ export function oauthClientOrigin(): string | undefined {
   return new URL(url).origin
 }
 
-/** Shared secret the ingest cron presents as a bearer token. */
+/**
+ * Shared secret the ingest cron presents as a bearer token.
+ *
+ * Blank is unset, which is how both a dashboard field and `.env.example`'s
+ * `CRON_SECRET=` say it. Normalized here rather than at each reader: the cron
+ * middleware leaves the route open on a falsy secret and the rate limiter
+ * exempts that route while one is configured, so two spellings of "configured"
+ * would exempt an open route from the only ceiling left on it.
+ */
 export function cronSecret(): string | undefined {
-  return env('CRON_SECRET')
+  const value = env('CRON_SECRET')?.trim()
+  return value === '' ? undefined : value
 }
 
 /**

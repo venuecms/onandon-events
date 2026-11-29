@@ -77,6 +77,31 @@ export function accountHalfOf(read: {
 }
 
 /**
+ * Whether a row may carry a Follow pill, and whether a skeleton should leave
+ * room for one.
+ *
+ * A pill needs this viewer's follow list, or it offers Follow for a venue they
+ * already follow and takes the row away when pressed. There are two sources
+ * and either will do: the page's own feed payload, handed in by a caller that
+ * has one, or the account half of the rail's payload. Signed out there is no
+ * list and nothing to press — the write would be refused.
+ *
+ * The skeleton reserves on the expectation rather than the fact, because the
+ * fact arrives with the rows: a signed-in viewer gets pills unless the only
+ * source left has already failed. Reserving wrongly either way snaps every
+ * name narrower or wider the moment the rows land.
+ */
+export function pillState(read: {
+  readonly viewerDid: string | null
+  readonly followsGiven: boolean
+  readonly accountHalf: AccountHalf
+}): { readonly pills: boolean; readonly reserve: boolean } {
+  if (read.viewerDid === null) return { pills: false, reserve: false }
+  const pills = read.followsGiven || read.accountHalf === 'ready'
+  return { pills, reserve: pills || read.accountHalf === 'outstanding' }
+}
+
+/**
  * What the suggestions panel has, and whether more is coming. Separate from the
  * component because both halves fail in ways a render never shows: a disabled
  * query still serves whatever sits in its key, so a rail waiting on the
@@ -97,18 +122,7 @@ export function suggestionsRead<T>(read: {
    * viewer's follows cannot be read out of.
    */
   readonly accountHalf: AccountHalf
-}): {
-  readonly candidates: T | undefined
-  readonly pending: boolean
-  /**
-   * Whether a row may carry a Follow pill. Signed out there is nothing to
-   * press — the write would 401 — and signed in without the viewer's follows a
-   * pill is a guess: it offers Follow for a venue they already follow and
-   * takes the row away when pressed. Rows without pills are still worth
-   * showing.
-   */
-  readonly pills: boolean
-} {
+}): { readonly candidates: T | undefined; readonly pending: boolean } {
   const waiting = read.enabled && read.accountHalf === 'outstanding'
   const candidates = waiting ? undefined : read.cached
   return {
@@ -116,7 +130,6 @@ export function suggestionsRead<T>(read: {
     pending:
       candidates === undefined &&
       (read.waitingOnViewport || waiting || (read.enabled && read.fetching)),
-    pills: read.accountHalf === 'ready',
   }
 }
 
@@ -138,10 +151,9 @@ export function DiscoveryRail({
   // onboarding is not offered again. The discovery payload carries its own copy
   // and the two are unioned: that one is the account's state at fetch time,
   // this one is the tab's state now, and neither is a superset of the other.
-  // Optional, with a hoisted empty default, because pages without a feed
-  // payload have nothing to pass — and an inline `[]` would be a new array
-  // every render.
-  followedDids = NO_FOLLOWS,
+  // Absent — not empty — on a page with no feed payload to take it from, and
+  // the difference decides whether a row may carry a pill (`pillState`).
+  followedDids,
   // Absent signed out, where there is no feed to take tags from: the cloud is
   // then the index's top tags, linking on to All Events.
   topics,
@@ -207,11 +219,15 @@ export function DiscoveryRail({
     fetched: discoveryFetched,
     fetching: topicsFetch !== 'idle',
   })
-  const {
-    candidates,
-    pending: suggestionsPending,
-    pills,
-  } = suggestionsRead({
+  const { pills, reserve: reservePill } = pillState({
+    viewerDid,
+    // The prop's presence, not its length: a signed-in viewer who follows
+    // nothing has an empty list, and that is an answer — the event page, which
+    // passes none at all, is the case with no answer yet.
+    followsGiven: followedDids !== undefined,
+    accountHalf,
+  })
+  const { candidates, pending: suggestionsPending } = suggestionsRead({
     cached: cachedCandidates,
     fetching: suggestionsFetch !== 'idle',
     enabled,
@@ -241,7 +257,8 @@ export function DiscoveryRail({
   // and does drop out — it is no longer a suggestion, and the read sends more
   // rows than are shown.
   const live = useMemo(
-    () => new Set([...followedDids, ...(data?.followedDids ?? [])]),
+    () =>
+      new Set([...(followedDids ?? NO_FOLLOWS), ...(data?.followedDids ?? [])]),
     [followedDids, data],
   )
   const suggestions = useMemo(
@@ -268,13 +285,7 @@ export function DiscoveryRail({
     // `follows` for the same reason the rows take `following`: signed out there
     // is no pill, and reserving one would snap every name narrower when the
     // rows land.
-    // `accountHalf`, not `pills`: the skeleton reserves the column the rows
-    // will have, and a signed-in viewer's rows carry a pill as soon as their
-    // half of the payload lands. Reserving nothing snaps every name narrower
-    // at that moment.
-    suggestionsPanel = (
-      <FollowSuggestionsSkeleton follows={accountHalf !== 'none'} />
-    )
+    suggestionsPanel = <FollowSuggestionsSkeleton follows={reservePill} />
   } else if (suggestions.length > 0) {
     suggestionsPanel = (
       <FollowSuggestions

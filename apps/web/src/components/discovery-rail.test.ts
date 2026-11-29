@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { accountHalfOf, suggestionsRead } from '#/components/discovery-rail'
+import {
+  accountHalfOf,
+  pillState,
+  suggestionsRead,
+} from '#/components/discovery-rail'
 
 // The rail's two silent failures. Neither is a crash and neither shows up in a
 // screenshot taken a moment later: one paints the wrong ranking and corrects
@@ -21,14 +25,13 @@ describe('what the suggestions panel reads', () => {
     expect(suggestionsRead(LOADING)).toEqual({
       candidates: undefined,
       pending: true,
-      pills: true,
     })
   })
 
   it('shows the rows it has', () => {
     expect(
       suggestionsRead({ ...LOADING, cached: ROWS, fetching: false }),
-    ).toEqual({ candidates: ROWS, pending: false, pills: true })
+    ).toEqual({ candidates: ROWS, pending: false })
   })
 
   // A disabled query still serves whatever is in its key, and while the
@@ -70,7 +73,7 @@ describe('what the suggestions panel reads', () => {
         cached: { suggestions: [] },
         fetching: false,
       }),
-    ).toEqual({ candidates: { suggestions: [] }, pending: false, pills: true })
+    ).toEqual({ candidates: { suggestions: [] }, pending: false })
   })
 
   // Below xl the reads never ran, and a rail that is never painted must not
@@ -83,7 +86,7 @@ describe('what the suggestions panel reads', () => {
         enabled: false,
         accountHalf: 'outstanding',
       }),
-    ).toEqual({ candidates: undefined, pending: false, pills: false })
+    ).toEqual({ candidates: undefined, pending: false })
   })
 
   // An unobserved viewport is a wait rather than a blank: the alternative is
@@ -101,10 +104,9 @@ describe('what the suggestions panel reads', () => {
 
   // The viewer half answered for somebody else, or not at all: a read that
   // degrades rather than fails, an entry left by another tab's account. The
-  // rows are public and still worth showing — what cannot be shown is a pill,
-  // which without the viewer's follows offers Follow for a venue they already
-  // follow and takes the row away when pressed.
-  it('shows the rows without pills when the account half is unread', () => {
+  // rows are public and still worth showing; what they may not carry is a
+  // pill, which `pillState` below decides.
+  it('still shows the rows when the account half is unread', () => {
     expect(
       suggestionsRead({
         ...LOADING,
@@ -112,7 +114,7 @@ describe('what the suggestions panel reads', () => {
         fetching: false,
         accountHalf: 'unread',
       }),
-    ).toEqual({ candidates: ROWS, pending: false, pills: false })
+    ).toEqual({ candidates: ROWS, pending: false })
   })
 
   // And it is not a wait: this rail reports no failure, so a half that is not
@@ -127,9 +129,8 @@ describe('what the suggestions panel reads', () => {
     ).toBe(false)
   })
 
-  // Signed out there is no account half at all — nothing to wait for, and no
-  // pill either: there is nothing to press, and the write behind it would 401.
-  it('draws no pill for a viewer who is not signed in', () => {
+  // Signed out there is no account half at all, so nothing to wait for.
+  it('does not wait for a viewer who is not signed in', () => {
     expect(
       suggestionsRead({
         ...LOADING,
@@ -137,7 +138,49 @@ describe('what the suggestions panel reads', () => {
         fetching: false,
         accountHalf: 'none',
       }),
-    ).toEqual({ candidates: ROWS, pending: false, pills: false })
+    ).toEqual({ candidates: ROWS, pending: false })
+  })
+})
+
+describe('whether a row carries a Follow pill', () => {
+  const VIEWER = { viewerDid: 'did:plc:me', followsGiven: false } as const
+
+  // Nothing to press and nothing to press it with: the write behind a pill is
+  // refused for a viewer who is not signed in.
+  it('is never for a viewer who is not signed in', () => {
+    expect(
+      pillState({ viewerDid: null, followsGiven: true, accountHalf: 'ready' }),
+    ).toEqual({ pills: false, reserve: false })
+  })
+
+  // The landing page hands in the feed payload's copy, which is this viewer's
+  // own follow list — so the rail's second read failing takes no pill away.
+  it('is immediate when the page handed its own follow list in', () => {
+    expect(
+      pillState({ ...VIEWER, followsGiven: true, accountHalf: 'unread' }),
+    ).toEqual({ pills: true, reserve: true })
+  })
+
+  it('waits for the account half when nothing else carries the follows', () => {
+    expect(pillState({ ...VIEWER, accountHalf: 'outstanding' })).toEqual({
+      pills: false,
+      // Reserved anyway: the rows this skeleton stands in for will have one,
+      // and reserving nothing snaps every name narrower when they land.
+      reserve: true,
+    })
+    expect(pillState({ ...VIEWER, accountHalf: 'ready' })).toEqual({
+      pills: true,
+      reserve: true,
+    })
+  })
+
+  // The last source failed, so the rows go out without pills — and the
+  // skeleton must not have reserved a column they will not use.
+  it('reserves nothing once the only source has failed', () => {
+    expect(pillState({ ...VIEWER, accountHalf: 'unread' })).toEqual({
+      pills: false,
+      reserve: false,
+    })
   })
 })
 

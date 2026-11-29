@@ -5,8 +5,11 @@ import type { Problem, ProblemIssue } from '@onandon/events-contracts'
  *
  * `code` rather than `status` is the stable name — the service picks statuses
  * for HTTP's sake and codes for ours — but both travel, because the callers
- * that care about one rarely care about the other: a 404 is "no such event"
- * whatever its code, and `unlistable` is actionable whatever status carried it.
+ * that care about one rarely care about the other: `unlistable` is actionable
+ * whatever status carried it, and a 429 is a retry whatever it is called.
+ *
+ * A status alone is not enough where the caller turns it into a *fact* about
+ * the data, though: see `UNSTATED_CODE` below.
  *
  * The message is the problem's `detail` when it has one. Those are written for
  * the viewer ("Sign in to save events", not "Unauthorized"), which is why they
@@ -52,6 +55,25 @@ export function isApiError(error: unknown, status?: number): error is ApiError {
   return status === undefined || error.status === status
 }
 
+/**
+ * The code a response the API did not state becomes — an HTML error page from
+ * a proxy, an empty 502 from a platform that never reached the service.
+ */
+export const UNSTATED_CODE = 'http_error'
+
+/**
+ * Whether the API itself said this, rather than something in front of it.
+ *
+ * What it is for: a caller that reads a status as a fact about the data. A 404
+ * the service stated means there is no such record; a 404 from a missing
+ * rewrite means this request never arrived, and reporting that as "no such
+ * event" turns one broken route into every event page saying the event is
+ * gone. The same shape the transport's 2xx guard has, for the other end.
+ */
+export function isStatedByApi(error: unknown): error is ApiError {
+  return error instanceof ApiError && error.code !== UNSTATED_CODE
+}
+
 function isProblem(body: unknown): body is Problem {
   if (typeof body !== 'object' || body === null) return false
   const { status, code } = body as { status?: unknown; code?: unknown }
@@ -68,7 +90,7 @@ function isProblem(body: unknown): body is Problem {
  */
 export function problemError(status: number, body: unknown): ApiError {
   if (!isProblem(body)) {
-    return new ApiError(status, 'http_error', `The API answered ${status}`)
+    return new ApiError(status, UNSTATED_CODE, `The API answered ${status}`)
   }
   return new ApiError(body.status, body.code, body.detail ?? body.title, {
     detail: body.detail,

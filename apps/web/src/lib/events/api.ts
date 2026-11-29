@@ -1,4 +1,4 @@
-import { isApiError } from '@onandon/events-api-client'
+import { isApiError, isStatedByApi } from '@onandon/events-api-client'
 import { api } from '#/lib/api/client'
 import type { RequestOptions } from '@onandon/events-api-client'
 import type {
@@ -48,7 +48,10 @@ export async function fetchEvent(
   try {
     return await api().events.get(ref, options)
   } catch (error) {
-    if (isApiError(error, 404)) return null
+    // Stated by the service, not merely a 404: an HTML 404 from in front of it
+    // — a missing `/v1` rewrite, an edge rule — would otherwise make every
+    // event page report the event as gone rather than the read as failed.
+    if (isApiError(error, 404) && isStatedByApi(error)) return null
     throw error
   }
 }

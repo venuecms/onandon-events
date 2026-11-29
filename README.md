@@ -1,6 +1,6 @@
 # on+on events
 
-Powering https://events.onandon.cc: Event discovery across the open social web. Aggregates calendar events published on the AT Protocol (`community.lexicon.calendar.event`, Smoke Signal events, and the `com.venuecms.event.extras` sidecar) into a Postgres-backed store with search, tag, artist, and location filtering.
+Powering https://events.onandon.cc: Event discovery across the open social web. Aggregates calendar events published on the AT Protocol (`community.lexicon.calendar.event` and the `com.venuecms.event.extras` sidecar) into a Postgres-backed store with search, tag, artist, and location filtering.
 
 ## Stack
 

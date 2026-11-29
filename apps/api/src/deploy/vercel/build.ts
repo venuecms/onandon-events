@@ -94,11 +94,9 @@ export function functionConfig(
 const REGION_ID = /^[a-z]{3}\d$/
 
 /**
- * `FUNCTION_REGIONS` ("arn1" or "arn1,fra1") pins the functions beside the
- * data stores; every database and redis round trip otherwise crosses the
- * distance between Vercel's default region and them. Unset leaves the
- * platform default. A malformed value fails the build: deployed, it would
- * only show up as the latency coming back.
+ * `FUNCTION_REGIONS` ("arn1,fra1") pins the functions beside the data
+ * stores; unset leaves the platform default. A malformed value fails the
+ * build — deployed, it would only surface as the latency coming back.
  */
 export function planRegions(raw: string | undefined): string[] | undefined {
   const regions = parseCsvList(raw)

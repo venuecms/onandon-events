@@ -307,10 +307,19 @@ describe('loadFollowedPublishers (VEN-1086)', () => {
     expect(
       await cachedFollowedPublishers(VIEWER, async (did) => {
         asked.push(did)
-        return { dids: ['did:plc:a'] }
+        return { dids: ['did:plc:a'], fetchedAt: Date.now() }
       }),
     ).toEqual(['did:plc:a'])
     expect(asked).toEqual([VIEWER])
+  })
+
+  it('reads a stale answer as no answer, having no way to refresh it', async () => {
+    expect(
+      await cachedFollowedPublishers(VIEWER, async () => ({
+        dids: ['did:plc:a'],
+        fetchedAt: 0,
+      })),
+    ).toBeNull()
   })
 
   it('reads a miss and a remembered failure alike as no answer', async () => {

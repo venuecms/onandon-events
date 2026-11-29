@@ -47,9 +47,10 @@ describe('warmRedisClients', () => {
     vi.unstubAllEnvs()
   })
 
-  it('kicks every client failFastRedisClient has created', () => {
-    const before = warmRedisClients()
+  it('kicks only the clients it is asked for', () => {
     failFastRedisClient('warm-test')
-    expect(warmRedisClients()).toBe(before + 1)
+    failFastRedisClient('warm-other')
+    expect(warmRedisClients(['warm-test'])).toBe(1)
+    expect(warmRedisClients(['warm-test', 'never-registered'])).toBe(1)
   })
 })

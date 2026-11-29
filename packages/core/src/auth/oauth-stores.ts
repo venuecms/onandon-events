@@ -8,6 +8,7 @@ import type {
 import { createJsonStore } from './kv.ts'
 import type { AuthKv, JsonStore } from './kv.ts'
 import { environmentKey } from '../redis.ts'
+import { detach, withTimeout } from '../utils.ts'
 
 const STATE_TTL_SECONDS = 60 * 60
 
@@ -57,8 +58,11 @@ export type OAuthClientCaches = Required<
   >
 >
 
-// Unlike the bare store, failures are misses: a cache outage must degrade to
-// today's uncached fetch, never fail the restore.
+// A restore awaits these caches serially, so a slow redis must become a miss
+// quickly, and a failure must degrade to today's uncached fetch — never fail
+// the restore.
+const CACHE_TIMEOUT_MS = 250
+
 function jsonCache<TValue>(
   kv: AuthKv,
   name: string,
@@ -72,7 +76,7 @@ function jsonCache<TValue>(
   return {
     async get(key) {
       try {
-        return await store.get(key)
+        return await withTimeout(store.get(key), CACHE_TIMEOUT_MS, name)
       } catch (error) {
         console.error(`[oauth-cache] ${name} read failed`, error)
         return undefined
@@ -80,14 +84,14 @@ function jsonCache<TValue>(
     },
     async set(key, value) {
       try {
-        await store.set(key, value)
+        await withTimeout(store.set(key, value), CACHE_TIMEOUT_MS, name)
       } catch (error) {
         console.error(`[oauth-cache] ${name} write failed`, error)
       }
     },
     async del(key) {
       try {
-        await store.del(key)
+        await withTimeout(store.del(key), CACHE_TIMEOUT_MS, name)
       } catch (error) {
         console.error(`[oauth-cache] ${name} drop failed`, error)
       }
@@ -126,7 +130,9 @@ function memoryFirst(store: JsonStore<string>): JsonStore<string> {
     },
     async set(key, value) {
       remember(key, value)
-      await store.set(key, value)
+      // Memory already satisfies this request; the store write only carries
+      // the nonce to the next cold instance. A lost write costs one retry.
+      detach(store.set(key, value))
     },
     async del(key) {
       memory.delete(key)

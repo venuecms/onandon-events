@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { KEY_PREFIX } from '../events/store.ts'
 import { failFastRedisClient } from '../redis.ts'
-import { detach } from '../utils.ts'
+import { background } from '../utils.ts'
 
 // Not cache.ts, which is shared by every viewer. No in-process layer either:
 // invalidateSubjects only reaches redis, so a memory copy would outlive a save.
@@ -154,9 +154,8 @@ async function resolveSubjects(
   return walkAndStore(key, load, deps, generation)
 }
 
-// Detached: the response must not wait on the PDS for a list it already has.
-// An instance frozen mid-walk only leaves the stale entry for the next
-// request to refresh.
+// In the background: the response must not wait on the PDS for a list it
+// already has.
 function revalidate(
   key: string,
   load: () => Promise<string[]>,
@@ -164,7 +163,7 @@ function revalidate(
   generation: number,
 ): void {
   if (revalidating.has(key)) return
-  const walking: Promise<string[]> = detach(
+  const walking: Promise<string[]> = background(
     walkAndStore(key, load, deps, generation).finally(() => {
       if (revalidating.get(key) === walking) revalidating.delete(key)
     }),
@@ -178,24 +177,30 @@ async function walkAndStore(
   deps: SubjectsCacheDeps,
   generation: number,
 ): Promise<string[]> {
-  // Read before the walk: any save after this point flips the token.
   const barrier = await readBarrier(key, deps)
   // Failures are not cached, or a recovered PDS would go unused.
   const subjects = await load()
   if (generationOf(key) !== generation) return subjects
   await writeStored(key, subjects, deps)
-  // Rechecked after the write, or a save mid-walk or mid-write would leave
-  // its pre-save list stored for the whole TTL. The generation sees this
-  // process's saves even when redis is down; the barrier sees every
-  // instance's. A save this recheck races only in the moment between its
-  // barrier write and its own drop, so one of the two removes the entry.
+  // A changed barrier is a save that landed mid-walk or mid-write; its list
+  // must not stay stored. The generation covers this process's saves even
+  // when redis is down.
   if (
     generationOf(key) !== generation ||
-    (await readBarrier(key, deps)) !== barrier
+    barrierChanged(barrier, await readBarrier(key, deps))
   ) {
     await dropStored(key, deps)
   }
   return subjects
+}
+
+// An unreadable barrier matches anything: dropping on a blip would hold the
+// cache empty for every read after a save, and a save that truly landed
+// mid-walk still removes the entry with its own drop.
+function barrierChanged(before: BarrierRead, after: BarrierRead): boolean {
+  if (before === BARRIER_UNREADABLE || after === BARRIER_UNREADABLE)
+    return false
+  return before !== after
 }
 
 async function readStored(
@@ -219,7 +224,12 @@ async function writeStored(
 ): Promise<void> {
   try {
     const raw = JSON.stringify({ subjects, fetchedAt: Date.now() })
-    if (Buffer.byteLength(raw) > MAX_ENTRY_BYTES) return
+    if (Buffer.byteLength(raw) > MAX_ENTRY_BYTES) {
+      // The answer outgrew the cap: the smaller stale entry must not stay
+      // pinned, serving a wrong list it can never catch up to.
+      await withTimeout(deps.dropCached(key))
+      return
+    }
     await withTimeout(deps.writeCached(key, raw, TTL_SECONDS))
   } catch (error) {
     console.error('[viewer-lists] write failed', error)
@@ -230,16 +240,19 @@ function barrierKey(key: string): string {
   return `${key}:saved`
 }
 
+const BARRIER_UNREADABLE = Symbol('barrier unreadable')
+type BarrierRead = string | null | typeof BARRIER_UNREADABLE
+
 async function readBarrier(
   key: string,
   deps: SubjectsCacheDeps,
-): Promise<string | null> {
+): Promise<BarrierRead> {
   try {
     const raw = await withTimeout(deps.readCached(barrierKey(key)))
     return typeof raw === 'string' ? raw : null
   } catch (error) {
     console.error('[viewer-lists] barrier read failed', error)
-    return null
+    return BARRIER_UNREADABLE
   }
 }
 

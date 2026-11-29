@@ -34,18 +34,26 @@ async function connectRedis(url: string, label: string) {
 
 export type FailFastRedisClient = Awaited<ReturnType<typeof connectRedis>>
 
-const registeredGetters: Array<() => Promise<FailFastRedisClient | null>> = []
+const registeredGetters = new Map<
+  string,
+  () => Promise<FailFastRedisClient | null>
+>()
 
 /**
- * Starts every registered client's connection, so a cold instance pays the
- * TLS handshakes alongside its first request instead of inside its first
- * reads. Returns how many it kicked, which is also the test seam.
+ * Starts the named clients' connections, so a cold instance pays the TLS
+ * handshakes alongside its first request instead of inside its first reads.
+ * By name, not "everything registered": each connection counts against the
+ * provider's client cap on every instance, warmed or not used.
  */
-export function warmRedisClients(): number {
-  for (const getter of registeredGetters) {
+export function warmRedisClients(labels: readonly string[]): number {
+  let kicked = 0
+  for (const label of labels) {
+    const getter = registeredGetters.get(label)
+    if (!getter) continue
     getter().catch(() => undefined)
+    kicked += 1
   }
-  return registeredGetters.length
+  return kicked
 }
 
 /** Neither a failed connect nor a dead connection is memoized. */
@@ -79,6 +87,6 @@ export function failFastRedisClient(
     }
     return clientPromise
   }
-  registeredGetters.push(getter)
+  registeredGetters.set(label, getter)
   return getter
 }

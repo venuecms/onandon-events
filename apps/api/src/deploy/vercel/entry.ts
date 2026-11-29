@@ -1,5 +1,5 @@
 import { getRequestListener } from '@hono/node-server'
-import { setDetachScheduler } from '@onandon/events-core/utils'
+import { setKeepAliveScheduler } from '@onandon/events-core/utils'
 import { warmBackends } from '@onandon/events-core/warmup'
 import { createApp } from '../../app.ts'
 import { withForwardedProto } from '../../forwarded.ts'
@@ -9,13 +9,13 @@ import { withForwardedProto } from '../../forwarded.ts'
 const app = createApp()
 
 // The runtime may suspend this instance the moment a response is sent, which
-// would freeze detached cache refreshes mid-flight; waitUntil holds it open
+// would freeze background cache refreshes mid-flight; waitUntil holds it open
 // until they settle. Read per call: the context exists only inside a request.
 type VercelRequestContext = {
   get?: () => { waitUntil?: (promise: Promise<unknown>) => void } | undefined
 }
 const REQUEST_CONTEXT = Symbol.for('@vercel/request-context')
-setDetachScheduler((promise) => {
+setKeepAliveScheduler((promise) => {
   const holder = globalThis as Record<symbol, VercelRequestContext | undefined>
   holder[REQUEST_CONTEXT]?.get?.()?.waitUntil?.(promise)
 })

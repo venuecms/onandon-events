@@ -1,7 +1,7 @@
 import { cache } from '../cache.ts'
 import { eventPublisherDids, KEY_PREFIX } from '../events/store.ts'
 import { failFastRedisClient } from '../redis.ts'
-import { detach } from '../utils.ts'
+import { background, detach } from '../utils.ts'
 import {
   fetchFollowedAmong,
   RELATIONSHIPS_BUDGET_MS,
@@ -87,10 +87,28 @@ async function readCached(viewerDid: string): Promise<CachedFollowed | null> {
         return redis ? redis.get(followsKey(viewerDid)) : null
       })(),
     )
-    return typeof raw === 'string' ? parseCached(raw) : null
+    if (typeof raw !== 'string') return null
+    const parsed = parseCached(raw)
+    // An entry that exists but does not parse would otherwise sit for the
+    // whole TTL, read as a miss by everyone and refused by the NX breaker.
+    if (parsed === null) detach(dropCached(viewerDid))
+    return parsed
   } catch (error) {
     console.error('[follows] read failed', error)
     return null
+  }
+}
+
+async function dropCached(viewerDid: string): Promise<void> {
+  try {
+    await withTimeout(
+      (async () => {
+        const redis = await getFollowsRedisClient()
+        if (redis) await redis.del(followsKey(viewerDid))
+      })(),
+    )
+  } catch (error) {
+    console.error('[follows] drop failed', error)
   }
 }
 
@@ -104,7 +122,11 @@ async function writeCached(
     const raw = JSON.stringify(
       'failed' in value ? value : { dids: value.dids, fetchedAt: Date.now() },
     )
-    if (Buffer.byteLength(raw) > MAX_ENTRY_BYTES) return
+    if (Buffer.byteLength(raw) > MAX_ENTRY_BYTES) {
+      // A stale entry the fresh answer can no longer replace must not stay.
+      await dropCached(viewerDid)
+      return
+    }
     await withTimeout(
       (async () => {
         const redis = await getFollowsRedisClient()
@@ -246,7 +268,8 @@ export function loadFollowedPublishers(
 }
 
 // For callers that only decorate: never launches the fan-out, which would
-// cache nothing if the function froze before the write.
+// cache nothing if the function froze before the write. With no refresh hook,
+// a stale answer here reads as a miss, as the old hard expiry made it.
 export async function cachedFollowedPublishers(
   viewerDid: string,
   read: typeof readCached = readCached,
@@ -255,6 +278,10 @@ export async function cachedFollowedPublishers(
   if (remembered && !('failed' in remembered)) return remembered.dids
   const cached = await read(viewerDid)
   if (!cached || 'failed' in cached) return null
+  const fresh =
+    cached.fetchedAt !== undefined &&
+    Date.now() - cached.fetchedAt <= FOLLOWED_FRESH_SECONDS * 1000
+  if (!fresh) return null
   writeMemory(viewerDid, cached, STORED_MEMORY_TTL_SECONDS)
   return cached.dids
 }
@@ -271,11 +298,11 @@ async function resolveFollowedPublishers(
     throw new Error('followed publishers unavailable')
   }
   if (cached) {
-    writeMemory(viewerDid, cached, STORED_MEMORY_TTL_SECONDS)
+    // A remembered failure is the backoff; the answer must not shorten it.
+    if (!remembered) writeMemory(viewerDid, cached, STORED_MEMORY_TTL_SECONDS)
     const fresh =
       cached.fetchedAt !== undefined &&
       Date.now() - cached.fetchedAt <= FOLLOWED_FRESH_SECONDS * 1000
-    // A remembered failure is the backoff: no refresh while it holds.
     if (!fresh && !remembered) revalidateFollowed(viewerDid, deps)
     return cached.dids
   }
@@ -329,8 +356,10 @@ function revalidateFollowed(
     // Off the render path, so this read costs no request anything. It is what
     // keeps a fleet of fresh instances from re-asking a failing appview.
     if (await deps.readBackoff(viewerDid)) {
-      // Remembered, so the next stale reads skip even this check.
-      writeMemory(viewerDid, { failed: true }, FAILED_TTL_SECONDS)
+      // Remembered so the next stale reads skip even this check — but never
+      // over an answer, which a later spurious miss would turn into a throw.
+      if (!readMemory(viewerDid))
+        writeMemory(viewerDid, { failed: true }, FAILED_TTL_SECONDS)
       return
     }
     const dids = await fanOut(viewerDid, deps, (pause) =>
@@ -342,5 +371,5 @@ function revalidateFollowed(
   })().finally(() => {
     revalidating.delete(viewerDid)
   })
-  detach(refreshing)
+  background(refreshing)
 }

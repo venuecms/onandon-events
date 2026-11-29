@@ -2,6 +2,10 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
+  CRON_FUNCTION,
+  REPLAY_MAX_DURATION_SECONDS,
+} from '../apps/api/src/deploy/vercel/build.ts'
+import {
   REPO_ROOT,
   discoverCargoManifests,
   discoverPackageDirs,
@@ -215,18 +219,54 @@ describe('apps/web', () => {
   })
 })
 
-// Each backend is scheduled by whatever owns its database. apps/api's store is
-// Supabase, so its replay runs on pg_cron inside it: the schedule is
-// reviewable in the diff and arrives with `supabase db push`. apps/web still
-// owns the database it serves and still schedules on Vercel, which is the one
-// thing the two arrangements must not both do for the same store — two
-// schedules over one store take the same redis ingest lease, so each tick one
-// of them wins and the other returns having ingested nothing.
+// Two files, one local setup: a developer copies both and runs the apps side
+// by side. The browser reaches the web app at its `APP_URL` and sends that as
+// its `Origin`, which the API compares against `WEB_ORIGINS` for CORS and
+// again for CSRF — so examples that name different hosts for the same machine
+// refuse every read, from the setup the files themselves prescribed.
+describe('the local environment the examples describe', () => {
+  function example(app: string): Record<string, string> {
+    const entries = readFileSync(
+      resolve(REPO_ROOT, app, '.env.example'),
+      'utf8',
+    )
+      .split('\n')
+      .filter((line) => /^\s*[A-Z]/.test(line))
+      .map((line) => line.split('=') as [string, string])
+
+    return Object.fromEntries(
+      entries.map(([name, ...value]) => [name, value.join('=')]),
+    )
+  }
+
+  it('lets the web app call the API from the origin it is served on', () => {
+    expect(example('apps/api').WEB_ORIGINS.split(',')).toContain(
+      example('apps/web').APP_URL,
+    )
+  })
+
+  // One redis for both: apps/api writes the OAuth state when a sign-in starts
+  // and apps/web's callback reads it, so two in-process stores cannot finish
+  // one sign-in between them.
+  it('points both apps at a redis, which sign-in spans', () => {
+    expect(example('apps/api').REDIS_URL).not.toBe('')
+    expect(example('apps/web').REDIS_URL).toBe(example('apps/api').REDIS_URL)
+  })
+})
+
+// The replay runs on pg_cron inside the database that stores what it ingests,
+// so the schedule is reviewable in the diff and arrives with `supabase db
+// push`. A `crons` entry kept beside it would not be a redundant backup: both
+// schedules take the same redis ingest lease, so each tick one of them wins
+// and the other returns having ingested nothing.
 describe('the ingest schedule', () => {
   const MIGRATIONS = 'supabase/migrations'
 
+  /** What pg_cron calls, what the route serves, and what the function is. */
+  const REPLAY_PATH = `/${CRON_FUNCTION}`
+
   function vercelConfig(app: string): {
-    crons?: Array<{ path?: string }>
+    crons?: unknown
     functions?: Record<string, { maxDuration?: number }>
   } {
     return JSON.parse(
@@ -244,28 +284,24 @@ describe('the ingest schedule', () => {
       )
   }
 
-  it('belongs to Postgres for the API, and is declared once', () => {
-    expect('crons' in vercelConfig('apps/api')).toBe(false)
+  it('is scheduled by Postgres and by no deploy config', () => {
+    expect(
+      ['apps/api', 'apps/web'].filter((app) => 'crons' in vercelConfig(app)),
+    ).toEqual([])
     expect(migrationsScheduling()).toHaveLength(1)
   })
 
-  // The transitional half, and the reason it is asserted rather than assumed:
-  // apps/web has its own store until the frontend cutover, and dropping this
-  // cron before that deploy stops its ingest with nothing taking over. The
-  // cutover is what deletes it — and what rewrites this assertion.
-  it('stays Vercel for as long as apps/web has a store to fill', () => {
-    expect(vercelConfig('apps/web').crons?.map((cron) => cron.path)).toEqual([
-      '/api/cron/replay',
-    ])
-  })
-
-  // Declaring no `crons` must not take the function entry with it: the
-  // schedule calls the same path over HTTP, and without the entry Vercel gives
-  // that request the default budget instead of the five minutes a replay needs.
-  it('leaves the replay its own function, with the long budget', () => {
+  // Dropping `crons` must not take the long budget with it: the schedule calls
+  // the same path over HTTP, and a host that caps a request's duration gives
+  // that one the default instead of the five minutes a replay needs. Which is
+  // the adapter's business now — asserted on the output it writes, in
+  // `apps/api/src/deploy/vercel/build.test.ts` — so what this holds is that
+  // the path the schedule calls and the path that gets the budget are one.
+  it('gives the path the schedule calls its own function', () => {
     expect(
-      vercelConfig('apps/api').functions?.['api/cron/replay.ts']?.maxDuration,
-    ).toBe(300)
+      readFileSync(resolve(REPO_ROOT, 'apps/api/src/routes/cron.ts'), 'utf8'),
+    ).toContain(`path: '${REPLAY_PATH}'`)
+    expect(REPLAY_MAX_DURATION_SECONDS).toBe(300)
   })
 
   it('calls the replay route every five minutes', () => {
@@ -275,6 +311,68 @@ describe('the ingest schedule', () => {
     )
 
     expect(sql).toContain("'*/5 * * * *'")
-    expect(sql).toContain('/api/cron/replay')
+    expect(sql).toContain(REPLAY_PATH)
+  })
+})
+
+// `VITE_API_BASE_URL` unset is what the code defaults to and what the
+// deployment takes (DEPLOY.md §3): the browser's calls are then same-origin, so
+// the session cookie needs no `Domain` and `/oauth/*` keeps the atproto client
+// id every grant was given to. These rewrites are the whole of what carries
+// those calls to the service, and they are the half of the cutover an
+// environment variable cannot do — `API_BASE_URL` moves SSR only, so shipping
+// without them is a deployment whose first paint renders and whose every
+// navigation after it 404s.
+describe('the proxied API', () => {
+  /** Paths the browser reaches that apps/web answers nothing for at all. */
+  const NO_FALLBACK = ['/v1/:path*', '/api/v2/media/:path*']
+
+  function rewrites(): Array<{ source: string; destination: string }> {
+    const config: unknown = JSON.parse(
+      readFileSync(resolve(REPO_ROOT, 'apps/web/vercel.json'), 'utf8'),
+    )
+    if (
+      typeof config !== 'object' ||
+      config === null ||
+      !('rewrites' in config)
+    ) {
+      return []
+    }
+    const { rewrites: declared } = config as { rewrites: unknown }
+    if (!Array.isArray(declared)) return []
+    return declared.map((entry: unknown) => {
+      const { source, destination } = entry as {
+        source?: unknown
+        destination?: unknown
+      }
+      return {
+        source: typeof source === 'string' ? source : '',
+        destination: typeof destination === 'string' ? destination : '',
+      }
+    })
+  }
+
+  it('carries the paths apps/web serves no route for to the service', () => {
+    expect(rewrites().map((rewrite) => rewrite.source)).toEqual(
+      expect.arrayContaining(NO_FALLBACK),
+    )
+  })
+
+  // One origin, and not this app's: a rewrite at ourselves is the proxy
+  // pointed back at the hole it exists to cover, and `movedToApi` reads that
+  // same host comparison to decide a 308 is a loop.
+  it('sends every rewrite to a single origin that is not this app', () => {
+    const origins = rewrites().map(
+      (rewrite) => new URL(rewrite.destination).origin,
+    )
+
+    expect(new Set(origins).size).toBe(1)
+    expect(origins[0]).not.toContain('//events.onandon.cc')
+  })
+
+  it('rewrites each path to the same path', () => {
+    for (const { source, destination } of rewrites()) {
+      expect(new URL(destination).pathname).toBe(source)
+    }
   })
 })

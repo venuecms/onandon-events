@@ -7,7 +7,7 @@ import { oauthRequestLock } from './lock.ts'
 import { createSessionStore, createStateStore } from './oauth-stores.ts'
 import { getAuthRedisClient } from './redis.ts'
 import type { AuthRedisClient } from './redis.ts'
-import { appUrl, isProductionBuild } from '../config.ts'
+import { appUrl, isProductionBuild, oauthClientOrigin } from '../config.ts'
 
 // Undefined origin means the loopback OAuth client, which is what a dev box
 // with nothing configured gets.
@@ -92,7 +92,7 @@ let oauthClient: NodeOAuthClient | undefined
 
 export function getOAuthClient(): NodeOAuthClient {
   oauthClient ??= new NodeOAuthClient({
-    clientMetadata: buildClientMetadata(appUrl()),
+    clientMetadata: buildClientMetadata(oauthClientOrigin()),
     responseMode: 'query',
     stateStore: createStateStore(lazyKv),
     sessionStore: createSessionStore(lazyKv),

@@ -1,5 +1,5 @@
 import { queryOptions } from '@tanstack/react-query'
-import { fetchAccountActivity, fetchActivity } from './functions'
+import { fetchAccountActivity, fetchActivity } from './api'
 import type { ActivityPayload } from './types'
 
 // The standalone Activity tab's payload (/activity, the mobile bottom nav).
@@ -54,7 +54,7 @@ function worthKeeping(
 export function activityQuery(viewerDid: string | null) {
   return queryOptions({
     queryKey: [...ACTIVITY_QUERY_PREFIX, viewerDid ?? ''] as const,
-    queryFn: () => fetchActivity(),
+    queryFn: ({ signal }) => fetchActivity({ signal }),
     staleTime: (query) =>
       worthKeeping(query.state.data, viewerDid) ? ACTIVITY_STALE_TIME : 0,
     // A refocus is not a new visit, and this is the heaviest read in the app —
@@ -87,7 +87,7 @@ export function accountActivityQuery(did: string, viewerDid: string | null) {
       did,
       viewerDid ?? '',
     ] as const,
-    queryFn: () => fetchAccountActivity({ data: { did } }),
+    queryFn: ({ signal }) => fetchAccountActivity({ did }, { signal }),
     staleTime: (query) =>
       worthKeeping(query.state.data, viewerDid) ? ACTIVITY_STALE_TIME : 0,
     // Same reasoning as activityQuery's: a refocus is not a new visit.

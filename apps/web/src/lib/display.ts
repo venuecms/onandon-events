@@ -1,6 +1,6 @@
 import { locationLabel } from '@onandon/events-core/events/location'
 import { translate } from '#/lib/i18n/translate'
-import { proxiedMediaHref } from '#/lib/media/url'
+import { mediaHref } from '#/lib/media/url'
 import { bareHost, isDid, safeHref } from '#/lib/url'
 import {
   dayKey,
@@ -16,7 +16,7 @@ import type { CardEvent, EventLocation } from '#/lib/events/types'
 // the RSS feed and the calendar export share with these frames moved to
 // @onandon/events-core/display — the locale is a parameter there, which is what lets it
 // sit below the catalogs — and is re-exported from its old path so the ~25
-// modules reading this one keep their import. VEN-1116 removes that arrow.
+// modules reading this one keep their import.
 export {
   dayKey,
   formatAgendaDay,
@@ -465,10 +465,10 @@ const VENUECMS_MEDIA_PATH =
   /^sites\/[A-Za-z0-9_-]+\/media(?:\/(?!\.+(?:\/|$))[A-Za-z0-9._-]+)+$/
 
 function artistImageUrl(image: string | undefined): string | undefined {
-  // Those responses will not paint cross-origin; proxiedMediaHref swaps them
-  // for the same path on this origin.
+  // Those responses will not paint cross-origin; mediaHref swaps them for the
+  // API's proxy of the same path.
   const direct = safeHref(image)
-  if (direct) return proxiedMediaHref(direct)
+  if (direct) return mediaHref(direct)
   if (!image || !VENUECMS_MEDIA_PATH.test(image)) return undefined
   return `https://www.venuecms.com/media/${image}`
 }

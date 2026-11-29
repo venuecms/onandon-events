@@ -14,6 +14,7 @@ import {
 } from '@onandon/events-core/onboarding/catalog'
 import {
   FOLLOW_CANDIDATE_CAP,
+  PUBLIC_SUGGESTION_POOL,
   rankFollowCandidates,
 } from '@onandon/events-core/onboarding/suggestions'
 import { fetchActorProfiles } from '@onandon/events-core/venues/appview'
@@ -93,8 +94,15 @@ export const followSuggestionsHandler: RouteHandler<
       fetch: () => loadFollowCandidateRows(near, FOLLOW_CANDIDATE_CAP),
     })
     // No follow list to skip and no viewer DID to scatter by — which is
-    // exactly the ranking a signed-out viewer already gets.
-    const ranked = rankFollowCandidates(candidates, [], '')
+    // exactly the ranking a signed-out viewer already gets. The wider pool is
+    // the consequence: a client that subtracts its own follows from these rows
+    // needs more of them than one the server had already filtered.
+    const ranked = rankFollowCandidates(
+      candidates,
+      [],
+      '',
+      PUBLIC_SUGGESTION_POOL,
+    )
     const dids = ranked.map((candidate) => candidate.did)
     // One appview round trip for the avatars and the labels both.
     const profiles = await fetchActorProfiles(dids)

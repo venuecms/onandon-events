@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/react-query'
 import { PUBLIC_READ_STALE_TIME } from '#/lib/query-cache'
-import { fetchFollowedMapEvents, fetchMapEvents } from './functions'
+import { fetchFollowedMapEvents, fetchMapEvents } from './api'
 import type { EventFilters } from '#/lib/events/types'
 
 export const MAP_EVENTS_QUERY_PREFIX = ['map-events'] as const
@@ -16,10 +16,10 @@ export function mapEventsQuery(
 ) {
   return queryOptions({
     queryKey: [...MAP_EVENTS_QUERY_PREFIX, viewerDid, filters],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       viewerDid === null
-        ? fetchMapEvents({ data: filters })
-        : fetchFollowedMapEvents({ data: filters }),
+        ? fetchMapEvents(filters, { signal })
+        : fetchFollowedMapEvents(filters, { signal }),
     staleTime: PUBLIC_READ_STALE_TIME,
   })
 }

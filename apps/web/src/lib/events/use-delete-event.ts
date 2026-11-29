@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { invalidateCuratedFeeds } from '#/lib/curation/queries'
 import { markEventDeleted, useEventDeleted } from '#/lib/events/deleted-events'
-import { deleteEvent } from '#/lib/events/functions'
+import { deleteEvent } from '#/lib/events/api'
 import { eventDetailQuery } from '#/lib/events/queries'
 import { useTranslate } from '#/lib/i18n/context'
 import type { PlainMessageKey } from '#/lib/i18n/messages'
@@ -55,7 +55,7 @@ export function useEventDelete(did: string, rkey: string): EventDeletion {
     setPending(true)
     setErrorKey(null)
     try {
-      await deleteEvent({ data: { did, rkey } })
+      await deleteEvent({ did, rkey })
     } catch (error) {
       console.error('deleting an event failed', error)
       setErrorKey('eventMenu.deleteFailed')

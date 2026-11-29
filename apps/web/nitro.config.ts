@@ -1,12 +1,6 @@
 import { defineConfig } from 'nitro'
 
-export default defineConfig({
-  vercel: {
-    functionRules: {
-      // forceReplay drains the firehose for up to ~55s and then backfills
-      // every known repo via listRecords; the default function duration kills
-      // it mid-run (the old Next.js route exported maxDuration = 300).
-      '/api/cron/replay': { maxDuration: 300 },
-    },
-  },
-})
+// Nothing to configure here any more: the one rule this held was a 300s
+// duration for the ingest cron, which apps/api serves now.
+// The file stays because the nitro plugin in vite.config.ts reads it.
+export default defineConfig({})

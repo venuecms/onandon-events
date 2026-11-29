@@ -26,9 +26,10 @@ import type { Root } from 'react-dom/client'
 const deleteEvent = vi.hoisted(() => vi.fn())
 const invalidateCuratedFeeds = vi.hoisted(() => vi.fn())
 
-// The modules the hook reaches through, all of which pull a server function
-// (and with it redis) in at import time.
-vi.mock('#/lib/events/functions', () => ({ deleteEvent }))
+// The modules the hook reaches through. The API call is stubbed rather than
+// driven against a fetch: what is under test is which caches a confirmed
+// delete reaches, not the request.
+vi.mock('#/lib/events/api', () => ({ deleteEvent }))
 vi.mock('#/lib/events/queries', () => ({
   eventDetailQuery: (ref: { did: string; rkey: string }) => ({
     queryKey: ['event', ref.did, ref.rkey],
@@ -71,7 +72,7 @@ let container: HTMLElement | null = null
 
 beforeEach(() => {
   deleteEvent.mockReset()
-  deleteEvent.mockResolvedValue({ ok: true })
+  deleteEvent.mockResolvedValue(undefined)
   invalidateCuratedFeeds.mockClear()
   invalidateCuratedFeeds.mockImplementation(() => {})
   // The set lives for the life of the module, which is the whole document in
@@ -122,7 +123,7 @@ describe('useEventDelete', () => {
     const button = mount()
     await press(button)
 
-    expect(deleteEvent).toHaveBeenCalledWith({ data: REF })
+    expect(deleteEvent).toHaveBeenCalledWith(REF)
     // On the document, not in this hook's state: the same event is carded on
     // other feeds, and a remount of this one must not bring it back.
     expect(isEventDeleted(REF.did, REF.rkey)).toBe(true)

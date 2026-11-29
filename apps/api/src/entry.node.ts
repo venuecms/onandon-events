@@ -1,9 +1,10 @@
 import { serve } from '@hono/node-server'
 import { loadLocalEnv } from './env.ts'
 
-// Plain Node, for local dev and for anyone hosting this service somewhere
-// that is not Vercel. Nothing Vercel-specific may be imported from here or
-// from anything it reaches; `entry.vercel.ts` is the only file that knows.
+// Plain Node: local dev, and any host that runs this service as a process.
+// What `pnpm bundle` bundles. Nothing platform-specific may be imported from
+// here or from anything it reaches — `src/deploy/` is where that lives, and
+// `src/deploy/boundary.test.ts` is what holds the line.
 //
 // The app is imported dynamically, and that is load-bearing: static imports
 // are evaluated before any of this file's body runs, and core modules that
@@ -25,7 +26,15 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 }
 
 const { createApp } = await import('./app.ts')
+const { withForwardedProto } = await import('./forwarded.ts')
 
-serve({ fetch: createApp().fetch, port }, (info) => {
+const app = createApp()
+// Corrected here too, not only in the deployed adapter: a host that runs this
+// as a process puts its own TLS-terminating proxy in front of it, and the
+// request this sees is then the same plain http one.
+const fetch: typeof app.fetch = (request, env, executionCtx) =>
+  app.fetch(withForwardedProto(request), env, executionCtx)
+
+serve({ fetch, port }, (info) => {
   console.info(`api listening on http://localhost:${info.port}`)
 })

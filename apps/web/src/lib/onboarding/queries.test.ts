@@ -1,21 +1,22 @@
 import { describe, expect, it } from 'vitest'
 import { followSuggestionsQuery } from './queries'
 
-const VIEWER = 'did:plc:viewer'
 const STOCKHOLM = { lat: 59.3293, lng: 18.0686 }
 
 describe('followSuggestionsQuery', () => {
-  it('is keyed by viewer and coordinates', () => {
-    const key = (did: string | null, region: typeof STOCKHOLM | null) =>
-      followSuggestionsQuery(did, region).queryKey
-    expect(key(VIEWER, STOCKHOLM)).not.toEqual(key(VIEWER, null))
-    expect(key(VIEWER, STOCKHOLM)).not.toEqual(key(null, STOCKHOLM))
+  // Coordinates and nothing else. The ranked rail is the same for every
+  // viewer, so one entry per region serves all of them — who it is filtered
+  // for is subtracted where it is drawn.
+  it('is keyed by the region alone', () => {
+    const key = (region: typeof STOCKHOLM | null) =>
+      followSuggestionsQuery(region).queryKey
+    expect(key(STOCKHOLM)).not.toEqual(key(null))
+    expect(key(STOCKHOLM)).toEqual(key({ ...STOCKHOLM }))
   })
 
   it('does not split the entry over a region label', () => {
     expect(
-      followSuggestionsQuery(VIEWER, { ...STOCKHOLM, city: 'Stockholm' })
-        .queryKey,
-    ).toEqual(followSuggestionsQuery(VIEWER, STOCKHOLM).queryKey)
+      followSuggestionsQuery({ ...STOCKHOLM, city: 'Stockholm' }).queryKey,
+    ).toEqual(followSuggestionsQuery(STOCKHOLM).queryKey)
   })
 })

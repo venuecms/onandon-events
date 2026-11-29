@@ -576,10 +576,13 @@ describe('the landing page', () => {
     it('waits per panel, so one read landing does not hold the other back', () => {
       // Two queries, and the chip cloud is answered by the feed payload
       // outright for a signed-in viewer — so a single "either is missing" gate
-      // would hold a panel that has nothing left to wait for.
+      // would hold a panel that has nothing left to wait for. The suggestions
+      // half is a function of its own, asserted in
+      // `components/discovery-rail.test.ts`; what matters here is that the two
+      // panels are still decided apart.
       const source = rail()
       expect(source).toMatch(
-        /const suggestionsPending =\s*\n\s*candidates === undefined/,
+        /pending: suggestionsPending,?\s*\n?[^=]*} = suggestionsRead\(/,
       )
       expect(source).toMatch(/const topicsPending =\s*\n\s*!topics/)
     })
@@ -590,20 +593,24 @@ describe('the landing page', () => {
       // the panel it would put a placeholder into a rail that correctly
       // resolved to no rail at all.
       const source = rail()
-      for (const [flag, empty] of [
-        ['suggestionsPending', 'candidates === undefined'],
-        ['topicsPending', 'data === undefined'],
-      ]) {
-        const assigned = source.slice(source.indexOf(`const ${flag} =`))
-        expect(assigned.indexOf(empty), flag).toBeGreaterThan(-1)
-        expect(assigned.indexOf(empty), flag).toBeLessThan(
-          assigned.indexOf('Fetch !== '),
+      const assigned = source.slice(source.indexOf('const topicsPending ='))
+      expect(assigned.indexOf('data === undefined')).toBeGreaterThan(-1)
+      expect(assigned.indexOf('data === undefined')).toBeLessThan(
+        assigned.indexOf('Fetch !== '),
+      )
+      // A latch outlives the query key it was about, so any of them here has
+      // to be keyed by the viewer: unkeyed, a sign-out under a live rail keeps
+      // ranking the next viewer's rows by the last one's region. The viewport
+      // latch is the exception the hook itself argues for (it is nobody's),
+      // and `useEverTrue` is not used here at all.
+      expect(source).not.toContain('useEverTrue')
+      for (const [, args] of source.matchAll(
+        /useFirstKnown\(([\s\S]*?)\)\n/g,
+      )) {
+        expect(args, 'every latch is keyed by the viewer').toContain(
+          'viewerDid',
         )
       }
-      // And nothing latched across the mount: a latch outlives the query key it
-      // was about, so a viewer change under a live component would leave the
-      // rail blank.
-      expect(source).not.toContain('useEverTrue')
     })
 
     it('reads fetchStatus, so a failed read falls through to no rail at all', () => {
@@ -626,15 +633,10 @@ describe('the landing page', () => {
       // inside the query's window is in hand on the first render whether or not
       // the observer is enabled, so leading with the wait would hide a panel
       // that is ready.
-      for (const [flag, empty] of [
-        ['suggestionsPending', 'candidates === undefined'],
-        ['topicsPending', 'data === undefined'],
-      ]) {
-        const assigned = source.slice(source.indexOf(`const ${flag} =`))
-        expect(assigned.indexOf(empty), flag).toBeLessThan(
-          assigned.indexOf('waitingOnViewport'),
-        )
-      }
+      const assigned = source.slice(source.indexOf('const topicsPending ='))
+      expect(assigned.indexOf('data === undefined')).toBeLessThan(
+        assigned.indexOf('waitingOnViewport'),
+      )
     })
 
     it('still paints nothing when there is nothing to wait for', () => {

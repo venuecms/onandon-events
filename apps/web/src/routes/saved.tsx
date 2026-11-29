@@ -19,7 +19,7 @@ import { useFeedView } from '#/lib/curation/feed-view'
 import { savedQuery } from '#/lib/curation/queries'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import type { ErrorComponentProps } from '@tanstack/react-router'
-import type { SavedPayload } from '#/lib/curation/functions'
+import type { SavedPayload } from '#/lib/curation/types'
 import type { ReactNode } from 'react'
 
 // The events the viewer bookmarked, and only those — For You mixes them with

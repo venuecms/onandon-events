@@ -56,7 +56,15 @@ const BOUNDARIES = new Map<
     {
       dir: 'apps/api',
       forbidden: FRONTEND,
-      mayDependOn: ['@onandon/events-core', '@onandon/events-contracts'],
+      // api-client is a devDependency and points the other way at runtime:
+      // the service's suite drives the client against its own router, which
+      // is the only thing that proves the two halves of the HTTP contract
+      // agree on where each route lives (client-surface.test.ts).
+      mayDependOn: [
+        '@onandon/events-core',
+        '@onandon/events-contracts',
+        '@onandon/events-api-client',
+      ],
     },
   ],
   [
@@ -80,11 +88,12 @@ const BOUNDARIES = new Map<
     {
       dir: 'apps/web',
       forbidden: [],
-      // `@onandon/events-core` is the interim arrow, not the target one: web's server
-      // functions call the backend in-process until the Hono service exists
-      // and VEN-1116 points them at it over HTTP. The browser half of what it
-      // reaches for belongs in `@onandon/events-contracts` (VEN-1110). Both are gone
-      // from this list by the end of VEN-1106.
+      // `@onandon/events-core` is still here, and the manifest is the wrong place to
+      // judge it: web reaches the backend over HTTP now, and what it imports
+      // from that package is the browser-safe half — the renderers and parsers
+      // the API renders the same payloads with. Which modules those are is a
+      // question about imports, not about dependencies, and
+      // apps/web/src/lib/client-safe-imports.test.ts is what answers it.
       mayDependOn: [
         '@onandon/events-core',
         '@onandon/events-api-client',

@@ -13,12 +13,12 @@ Event discovery across the open social web. Aggregates calendar events published
 
 ## Layout
 
-A pnpm workspace (`apps/*`, `packages/*`). What Vercel deploys is `apps/web`
-over `packages/core`; the rest is the API still being extracted (VEN-1106).
+A pnpm workspace (`apps/*`, `packages/*`). Two deployables: the front end and
+the API it calls over HTTP.
 
 ```
-apps/web          the TanStack Start app — what Vercel deploys
-apps/api          the Hono service that will host the API
+apps/web          the TanStack Start app — SSR and UI, no backend
+apps/api          the Hono service: the /v1 surface, the infra routes, the cron
 packages/core     the backend with no framework attached: db, redis, store, ingest
 packages/contracts  zod schemas shared by the API, the client and the web app
 packages/api-client typed fetch client for the API
@@ -27,15 +27,19 @@ supabase          config.toml and the migrations that define the event store
 
 `packages/core` holds no react, vite or `@tanstack/*` dependency, and every
 environment variable it reads is declared in `packages/core/src/config.ts`.
-Until the Hono service exists, `apps/web`'s server functions import it
-directly.
+`apps/web` imports only its browser-safe modules — the renderers and parsers
+both front ends share — which `apps/web/src/lib/client-safe-imports.test.ts`
+is what holds.
 
 ## Development
 
 ```bash
 pnpm install
 export DATABASE_URL=postgres://…   # required; push the schema first, see below
-pnpm dev        # http://localhost:3000
+pnpm dev        # http://127.0.0.1:3000 — the IP literal, not localhost:
+                # a local sign-in goes through the atproto loopback client,
+                # which may only redirect to one, and the session cookie is
+                # written for whatever host the browser is on.
 pnpm test       # vitest across every package (PGlite in-process, no DATABASE_URL needed)
 pnpm typecheck  # tsc --noEmit per package
 pnpm build      # production build (vercel adapter)
@@ -124,12 +128,41 @@ from the network while the old one keeps serving.
 
 ## Deployment
 
-One Vercel project. Its **Root Directory** must be `apps/web`, with "Include
-source files outside of the Root Directory" left on so the build can read
-`pnpm-workspace.yaml`, the lockfile and `tsconfig.base.json`. Vercel reads
-`vercel.json` and the nitro config from that root directory only, so with the
-setting unset the `/api/cron/replay` cron and its 300s budget are silently
-dropped.
+Two Vercel projects, one per app. Each one's **Root Directory** is its app
+directory (`apps/web`, `apps/api`), with "Include source files outside of the
+Root Directory" left on so the build can read `pnpm-workspace.yaml`, the
+lockfile and `tsconfig.base.json`. Vercel reads `vercel.json` from that root
+directory only, so with the setting unset the API project's 300s cron budget is
+silently dropped.
+
+### Where the front end finds the API
+
+Two arrangements work, and they differ in one thing that cannot be undone:
+whether viewers stay signed in.
+
+**Proxied (recommended).** Leave `VITE_API_BASE_URL` unset and rewrite `/v1/*`
+and the three public `/api/*` paths to the API project in front of the web one.
+Every call the browser makes is then same-origin, so the session cookie needs
+no `Domain`, CORS has nothing to allow, and `/oauth/*` stays on the web origin
+— which is the atproto client identity every existing grant was given to.
+The API needs `OAUTH_CLIENT_ORIGIN` set to the web origin so the authorize URL
+it mints names that same client.
+
+**Separate origin.** Set `VITE_API_BASE_URL` to the API's origin and add the
+web origin to the API's `WEB_ORIGINS`. The cookie is then written by the API's
+own `/oauth/callback`, so the client identity moves to the API origin and every
+viewer is signed out once and re-consents on their PDS. A `client_id` is not
+transferable, so there is no migration — this is a one-way, announceable step.
+A subdomain (`api.events.onandon.cc`, under `events.onandon.cc`) keeps
+`SameSite=Lax` working; a different registrable domain needs `SameSite=None` on
+the cookie first.
+
+| Variable              | Where      | Notes                                                                                                                                               |
+| --------------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `VITE_API_BASE_URL`   | web, build | Origin the **browser** calls. Unset = same-origin. Inlined at build time, so a change needs a redeploy.                                             |
+| `API_BASE_URL`        | web, run   | **Required.** Where **SSR** reaches the API, as a direct origin rather than back through this app's hostname. Unset, every render throws naming it. |
+| `WEB_ORIGINS`         | api        | Front ends allowed to call it with credentials; CORS and CSRF read the same list, and its first entry names the canonical front end.                |
+| `OAUTH_CLIENT_ORIGIN` | api        | The origin serving `/oauth/*` — the client identity. Unset it follows `APP_URL`, which is the separate-origin arrangement above.                    |
 
 ## Analytics
 
@@ -167,5 +200,5 @@ their query string in `before_send`.
 ## Ingestion
 
 - `GET /api/cron/replay` (`CRON_SECRET` bearer auth) replays the jetstream firehose and backfills every known repo directly from its PDS via `com.atproto.repo.listRecords`.
-- Each backend is scheduled by whatever owns its database. `apps/web` keeps the Vercel cron in `apps/web/vercel.json`. `apps/api` schedules nothing on Vercel: the job is **pg_cron inside the event store it serves**, `supabase/migrations/20261128180000_ingest_replay_schedule.sql`, where `ops.trigger_ingest_replay()` reads the API origin and the cron secret from Vault and calls the route over pg_net every five minutes. A new database needs those two Vault secrets before the cron can do anything — see `apps/api/DEPLOY.md`, which is also where the one thing to know before setting them is: both schedules take the same redis ingest lease.
+- The schedule is a **pg_cron job in the event store's own database**, `supabase/migrations/20261128180000_ingest_replay_schedule.sql`: `ops.trigger_ingest_replay()` reads the API origin and the cron secret from Vault and calls the route over pg_net every five minutes. Nothing is scheduled on Vercel. A new database needs its two Vault secrets before the cron can do anything — see `apps/api/DEPLOY.md`.
 - `VENUE_SEED_DIDS` seeds known publisher repos; repos discovered on the firehose are remembered in the store.

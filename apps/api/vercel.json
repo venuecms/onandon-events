@@ -1,16 +1,5 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "node src/entry.migrate.ts",
-  "outputDirectory": "public",
-  "functions": {
-    "api/cron/replay.ts": {
-      "maxDuration": 300
-    }
-  },
-  "rewrites": [
-    {
-      "source": "/(.*)",
-      "destination": "/api"
-    }
-  ]
+  "buildCommand": "node src/deploy/vercel/entry.build.ts",
+  "outputDirectory": "public"
 }

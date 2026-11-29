@@ -1,8 +1,8 @@
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query'
 import { PUBLIC_READ_STALE_TIME } from '#/lib/query-cache'
 import { isDid } from '#/lib/url'
-import { fetchVenueLabel } from '#/lib/venues/functions'
-import { fetchEvent, fetchEvents } from './functions'
+import { fetchVenueLabel } from '#/lib/venues/api'
+import { fetchEvent, fetchEvents } from './api'
 import type { EventFilters, VenueEvent } from './types'
 
 // Infinite query over the paginated feed, keyed by the filter state. The
@@ -13,8 +13,8 @@ import type { EventFilters, VenueEvent } from './types'
 export function eventsInfiniteQuery(filters: EventFilters) {
   return infiniteQueryOptions({
     queryKey: ['events', filters],
-    queryFn: ({ pageParam }) =>
-      fetchEvents({ data: { ...filters, cursor: pageParam ?? undefined } }),
+    queryFn: ({ pageParam, signal }) =>
+      fetchEvents({ ...filters, cursor: pageParam ?? undefined }, { signal }),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
     staleTime: PUBLIC_READ_STALE_TIME,
@@ -52,8 +52,8 @@ export class EventNotFoundError extends Error {
 export function eventDetailQuery(ref: { did: string; rkey: string }) {
   return queryOptions({
     queryKey: ['event', ref.did, ref.rkey],
-    queryFn: async (): Promise<EventDetail> => {
-      const event = await fetchEvent({ data: ref })
+    queryFn: async ({ signal }): Promise<EventDetail> => {
+      const event = await fetchEvent(ref, { signal })
       if (!event) throw new EventNotFoundError(ref)
       // After the event, not alongside it: a cold store fills itself inside
       // fetchEvent, so resolving the label here reads the index that fill
@@ -62,7 +62,7 @@ export function eventDetailQuery(ref: { did: string; rkey: string }) {
       // dominates either ordering. Only asked for DIDs the venue route (and
       // this fn's validator) will accept.
       if (!isDid(ref.did)) return { event, venueLabel: null }
-      const venue = await fetchVenueLabel({ data: { did: ref.did } }).catch(
+      const venue = await fetchVenueLabel({ did: ref.did }, { signal }).catch(
         () => ({ label: null }) as const,
       )
       return { event, venueLabel: venue.label }

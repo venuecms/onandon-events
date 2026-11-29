@@ -40,14 +40,30 @@ describe('the node entry', () => {
   })
 })
 
-describe('the vercel entry', () => {
-  // The platform populates the environment before the process starts, so this
-  // one has nothing to load and may import the app directly. What it must not
-  // do is let anything else learn it is on Vercel.
-  it('is the only module that imports a vercel adapter', () => {
-    expect(staticImports('./entry.vercel.ts')).toContain('hono/vercel')
-    expect(
-      staticImports('./app.ts').some((name) => name.includes('vercel')),
-    ).toBe(false)
+// Every arrangement this service runs in terminates TLS in front of it, so an
+// entry that hands the app the request as it arrived publishes `http://` URLs
+// in the feed and the ics documents. The correction is one call and there is
+// nothing in a response to show it is missing — `forwarded.test.ts` has the
+// behaviour, this says both entries ask for it.
+describe('the server entries', () => {
+  const source = (path: string) =>
+    readFileSync(new URL(path, import.meta.url), 'utf8')
+
+  it('read the scheme the client used, not the socket', () => {
+    expect(source('./entry.node.ts')).toContain('withForwardedProto(request)')
+    expect(source('./deploy/vercel/entry.ts')).toContain(
+      'withForwardedProto(request)',
+    )
+  })
+})
+
+describe('the build entries', () => {
+  // The bundle writes the server and applies no schema, so a recursive build
+  // in another app's deploy can run it harmlessly — and the push is a second
+  // command a host runs deliberately. `tests/supabase-deploy.test.ts` is the
+  // other half: nothing offers that build the push in the first place.
+  it('keep the schema push out of the bundle', () => {
+    expect(staticImports('./entry.bundle.ts')).toEqual(['./build.ts'])
+    expect(staticImports('./entry.migrate.ts')).toEqual(['./migrate.ts'])
   })
 })

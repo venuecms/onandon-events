@@ -7,20 +7,20 @@ import {
   DATABASE_URL_VARIABLE,
   MIGRATION_URL_VARIABLE,
 } from '../apps/api/src/migrate.ts'
+import { DEPLOY_ENV_VARIABLES } from '../packages/core/src/config.ts'
 
 // Nothing in the app migrates, so something outside it has to, and that
-// something is the API's own Vercel production build
-// (`apps/api/src/migrate.ts`, decisions tested beside it). What this file
-// guards is the wiring, every piece of which can come apart while a
-// deployment still goes Ready: a build command pointing at a file that no
-// longer pushes, a push moved back into a shell line where the
-// production-only gate does not apply, a variable the build reads that the
-// deploy doc never tells anyone to set. The service then starts against a
+// something is the API's own production build (`apps/api/src/migrate.ts`,
+// decisions tested beside it). What this file guards is the wiring, every
+// piece of which can come apart while a deployment still goes Ready: a build
+// command pointing at a file that no longer pushes, a push moved back into a
+// shell line where the production-only gate does not apply, a variable the
+// build reads that the deploy doc never tells anyone to set. The service then starts against a
 // database missing the column, and a green deployment is the last place
 // anyone would look.
 
 const CONFIG = 'apps/api/vercel.json'
-const ENTRY = 'apps/api/src/entry.migrate.ts'
+const ENTRY = 'apps/api/src/deploy/vercel/entry.build.ts'
 const DOC = 'apps/api/DEPLOY.md'
 
 type VercelConfig = {
@@ -51,7 +51,7 @@ describe('the build that applies the schema', () => {
     const buildCommand = config().buildCommand ?? ''
 
     // The cwd of a build is the project's root directory, `apps/api`.
-    expect(buildCommand).toContain('src/entry.migrate.ts')
+    expect(buildCommand).toContain('src/deploy/vercel/entry.build.ts')
     expect(existsSync(resolve(REPO_ROOT, ENTRY))).toBe(true)
     expect(read(ENTRY)).toContain('migrateOnDeploy')
   })
@@ -89,9 +89,9 @@ describe('what the build publishes', () => {
   })
 })
 
-// apps/web and apps/api are two Vercel projects over one repo, and each has a
+// apps/web and apps/api are two deploys over one repo, and each has a
 // `DATABASE_URL` — the same variable name, two different databases. So the
-// push must be reachable from one project's build and from no other: a web
+// push must be reachable from one build and from no other: a web
 // build that ran it would apply the API's schema to the store the web app is
 // serving, and the first `create table` it collided with would fail that
 // deploy. The runtime half of this is in `apps/api/src/migrate.ts`, which
@@ -113,8 +113,9 @@ describe('the builds that cannot reach the push', () => {
   ])
 
   // `pnpm -r run build` and `pnpm install` are the two things that run a
-  // script in a package nobody asked about. apps/api declares neither, which
-  // is why the API deploy needs a `buildCommand` at all.
+  // script in a package nobody asked about. apps/api declares neither — its
+  // own bundle is `pnpm bundle`, which applies no schema — which is why the
+  // API deploy needs a `buildCommand` at all.
   it('leaves apps/api nothing a recursive build or an install would run', () => {
     expect(
       Object.keys(readManifest('apps/api').scripts ?? {}).filter((name) =>
@@ -133,7 +134,8 @@ describe('the builds that cannot reach the push', () => {
 
   // The web build is one tool over its own directory. Anything fanning out
   // from here — `pnpm -r`, a `--filter`, a path into another app — is a web
-  // deploy running part of the API's, and `VERCEL_ENV` is production for both.
+  // deploy running part of the API's, and a production deploy is a production
+  // deploy for both.
   it('keeps the web build inside the web app', () => {
     expect(readManifest('apps/web').scripts?.build).toBe('vite build')
   })
@@ -147,7 +149,7 @@ describe('the builds that cannot reach the push', () => {
     expect(scripts.filter((script) => script.includes('migrate'))).toEqual([])
   })
 
-  // A build command on the web project is the one place a push could be
+  // A build command on the web deploy is the one place a push could be
   // spelled out by hand, and the dashboard field overrides this file — so the
   // doc says to leave that empty (DEPLOY.md §1) and this says the repo asks
   // for nothing there.
@@ -161,14 +163,14 @@ describe('the builds that cannot reach the push', () => {
     expect('installCommand' in web).toBe(false)
   })
 
-  // The build command is `node src/entry.migrate.ts`, resolved against the
-  // project's root directory. No other root directory in this repo has that
-  // path, so the command cannot be run by a project it was not written for
-  // even if the field were copied across verbatim.
+  // The build command is a path resolved against the project's root
+  // directory. No other root directory in this repo has it, so the command
+  // cannot be run by a project it was not written for even if the field were
+  // copied across verbatim.
   it('names the entry by a path only a project rooted at apps/api resolves', () => {
     const roots = ['.', 'apps/web', ...workspacePackages().map((p) => p.dir)]
       .filter((dir) => dir !== 'apps/api')
-      .map((dir) => resolve(REPO_ROOT, dir, 'src/entry.migrate.ts'))
+      .map((dir) => resolve(REPO_ROOT, dir, 'src/deploy/vercel/entry.build.ts'))
 
     expect(roots.filter(existsSync)).toEqual([])
   })
@@ -208,26 +210,52 @@ describe('where the push no longer happens', () => {
 
 describe('what the build needs set up', () => {
   /**
-   * Every environment variable the migration step reads: the one it branches
-   * on, plus the two connection strings it names as constants. The deploy doc
-   * is the only place their values can come from, so each has to be in it.
+   * Every environment variable the migration step reads: the ones that decide
+   * whether this is a production deploy, plus the two connection strings it
+   * names as constants. The deploy doc is the only place their values can come
+   * from, so each has to be in it.
    */
   function variablesRead(): Array<string> {
     const source = read('apps/api/src/migrate.ts')
-    const branched = [...source.matchAll(/\benv\.([A-Z][A-Z0-9_]*)/g)].map(
-      (match) => match[1],
-    )
+    // `env[NAME]` and `env.NAME` both, since the step reads some by name from
+    // a list and the rest as properties. Scraped rather than listed, so a
+    // variable added to that file cannot stay out of the doc by staying out of
+    // this test.
+    // A bracket read names the module's own constant, so the two it exports
+    // are resolved back to the variable they hold. One it does not export
+    // scrapes as the constant's name and fails the doc check below under that
+    // name — loud and roughly right, which is the failure to prefer.
+    const named: Record<string, string | undefined> = {
+      DATABASE_URL_VARIABLE,
+      MIGRATION_URL_VARIABLE,
+    }
+    const scraped = [
+      ...source.matchAll(/\benv(?:\.|\[)([A-Z][A-Z0-9_]*)/g),
+    ].map((match) => named[match[1]] ?? match[1])
     return [
-      ...new Set([...branched, DATABASE_URL_VARIABLE, MIGRATION_URL_VARIABLE]),
+      ...new Set([
+        ...scraped,
+        ...DEPLOY_ENV_VARIABLES,
+        DATABASE_URL_VARIABLE,
+        MIGRATION_URL_VARIABLE,
+      ]),
     ]
   }
 
-  it('reads the three variables it is documented to read', () => {
+  it('reads the four variables it is documented to read', () => {
     expect(variablesRead().sort()).toEqual([
       'DATABASE_URL',
+      'DEPLOY_ENV',
       'MIGRATION_DATABASE_URL',
       'VERCEL_ENV',
     ])
+  })
+
+  // The gate is core's, not a second copy of the precedence: a build step
+  // deciding "production" differently from the process it deploys is how a
+  // schema gets pushed to a database the service is not pointed at.
+  it('decides which deployment it is the way the service does', () => {
+    expect(read('apps/api/src/migrate.ts')).toContain('resolveDeployEnv')
   })
 
   it('reads only variables the deploy doc tells scazan about', () => {

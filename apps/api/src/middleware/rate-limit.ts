@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { createMiddleware } from 'hono/factory'
 import { cronSecret, knob } from '@onandon/events-core/config'
 import { SESSION_COOKIE_NAME } from '@onandon/events-core/auth/cookie'
+import { bearerAuthorized } from '@onandon/events-core/http/bearer-auth'
 import { cookieValue } from '@onandon/events-core/http/cookies'
 import { consumeRateToken } from '@onandon/events-core/http/rate-limit'
 import { heldByASharedCache } from '../cache-policy.ts'
@@ -26,18 +27,25 @@ const WINDOW_MS = 60_000
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
 /**
- * Polled by a load balancer on a schedule nobody should have to budget for,
- * and it is the probe that reports whether this service is up at all.
+ * The probe, which gets a bucket of its own rather than an exemption: it is
+ * public, uncached, and runs a Postgres query and a redis ping per call, so an
+ * exemption would leave the cheapest amplifier on the service uncapped. Its
+ * own bucket is what keeps a load balancer's steady poll — a few a minute, far
+ * under any budget here — from ever being refused for traffic elsewhere, which
+ * is what the exemption was really protecting.
  */
-const ALWAYS_EXEMPT = '/healthz'
+const HEALTH_PATH = '/healthz'
 
 /**
- * The ingest replay, exempt only while its own bearer check is the gate: it is
- * called by one scheduler and runs for minutes, so a 429 there skips an ingest
- * tick to save a request this service wants. With `CRON_SECRET` unset
- * `requireCronSecret()` warns and lets every caller through, and then this is
- * the only ceiling left on a 300-second function — so the exemption follows
- * the secret rather than the path.
+ * The ingest replay, which runs for minutes on one scheduler's call, so a 429
+ * there skips an ingest tick to save a request this service wants.
+ *
+ * Exempt only for a caller that actually presents the secret. Checked here
+ * rather than left to the path, because this middleware runs before the
+ * route's own `requireCronSecret()`: exempting the path would leave the one
+ * `/api/*` route with no ceiling for callers who *fail* that check, and
+ * exempting it while the secret is unset — when that check warns and admits
+ * everyone — would uncap a 300-second function entirely.
  */
 const CRON_PATH = '/api/cron/replay'
 
@@ -52,8 +60,11 @@ export interface RateLimitOptions {
   cronSecret?: () => string | undefined
 }
 
+type Bucket = 'read' | 'write' | 'media' | 'health'
+
 /** Which budget a request spends from. */
-function bucketFor(method: string, path: string): 'read' | 'write' | 'media' {
+function bucketFor(method: string, path: string): Bucket {
+  if (path === HEALTH_PATH) return 'health'
   if (!SAFE_METHODS.has(method)) return 'write'
   return path.startsWith(MEDIA_PREFIX) ? 'media' : 'read'
 }
@@ -93,9 +104,9 @@ export function rateLimit(options: RateLimitOptions = {}) {
   const cronSecretConfigured = options.cronSecret ?? cronSecret
 
   return createMiddleware<ApiEnv>(async (c, next) => {
-    if (c.req.path === ALWAYS_EXEMPT) return next()
-    if (c.req.path === CRON_PATH && cronSecretConfigured()) {
-      return next()
+    if (c.req.path === CRON_PATH) {
+      const secret = cronSecretConfigured()
+      if (secret && bearerAuthorized(c.req.raw, secret)) return next()
     }
 
     // Nothing identifies this caller — no session, and no proxy reporting an
@@ -107,7 +118,7 @@ export function rateLimit(options: RateLimitOptions = {}) {
     if (subject === undefined) return next()
 
     const bucket = bucketFor(c.req.method, c.req.path)
-    const budget = { read: reads, write: writes, media: media }[bucket]
+    const budget = { read: reads, write: writes, media, health: reads }[bucket]
     const decision = await consumeRateToken({
       bucket,
       subject,

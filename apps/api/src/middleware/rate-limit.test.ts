@@ -196,17 +196,45 @@ describe('rateLimit', () => {
     expect((await request(instance, '/v1/events')).status).toBe(200)
   })
 
-  // The probe a load balancer polls, and a 300s ingest route whose own bearer
-  // check is the gate that matters.
-  it('exempts the health probe and the ingest cron', async () => {
+  // The scheduler, and only it. `requireCronSecret()` runs after this
+  // middleware, so exempting the path would have left the one 300-second
+  // route uncapped for every caller that fails that check.
+  it('exempts the ingest cron for the caller holding its bearer token', async () => {
+    const instance = app({ reads: 1, cronSecret: () => 'a-cron-secret' })
+    const scheduler = {
+      method: 'GET',
+      headers: { authorization: 'Bearer a-cron-secret' },
+    }
+
+    await request(instance, '/api/cron/replay', scheduler)
+    await request(instance, '/api/cron/replay', scheduler)
+
+    expect(
+      (await request(instance, '/api/cron/replay', scheduler)).status,
+    ).toBe(200)
+  })
+
+  it('does not exempt a caller that fails the cron bearer check', async () => {
+    const instance = app({ reads: 1, cronSecret: () => 'a-cron-secret' })
+    const headers = { authorization: 'Bearer not-the-secret' }
+
+    await request(instance, '/api/cron/replay', { headers })
+
+    expect(
+      (await request(instance, '/api/cron/replay', { headers })).status,
+    ).toBe(429)
+  })
+
+  // Public, uncached, and a Postgres query plus a redis ping per call, so an
+  // exemption would leave the cheapest amplifier on the service uncapped. Its
+  // own bucket is what keeps a load balancer's poll from being refused for
+  // traffic elsewhere.
+  it('counts the health probe in a bucket of its own', async () => {
     const instance = app({ reads: 1 })
-    await request(instance, '/healthz')
-    await request(instance, '/healthz')
-    await request(instance, '/api/cron/replay')
-    await request(instance, '/api/cron/replay')
 
     expect((await request(instance, '/healthz')).status).toBe(200)
-    expect((await request(instance, '/api/cron/replay')).status).toBe(200)
+    expect((await request(instance, '/healthz')).status).toBe(429)
+    expect((await request(instance, '/v1/events')).status).toBe(200)
   })
 
   // With no cron secret set, `requireCronSecret()` warns and lets every caller
@@ -216,13 +244,6 @@ describe('rateLimit', () => {
     await request(instance, '/api/cron/replay')
 
     expect((await request(instance, '/api/cron/replay')).status).toBe(429)
-  })
-
-  it('still exempts the health probe with no cron secret set', async () => {
-    const instance = app({ reads: 1, cronSecret: () => undefined })
-    await request(instance, '/healthz')
-
-    expect((await request(instance, '/healthz')).status).toBe(200)
   })
 
   // `CRON_SECRET=` is what `.env.example` ships and what a cleared dashboard

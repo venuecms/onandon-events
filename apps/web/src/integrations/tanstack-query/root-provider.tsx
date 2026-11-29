@@ -1,5 +1,5 @@
 import { QueryClient, isServer } from '@tanstack/react-query'
-import { isApiError } from '@onandon/events-api-client'
+import { isStatedByApi } from '@onandon/events-api-client'
 import { QUERY_GC_TIME } from '#/lib/query-cache'
 
 const RETRIES = 3
@@ -10,12 +10,18 @@ const RETRIES = 3
  * react-query's default retries everything three times, which on a refusal the
  * API means is both pointless and harmful: a 429 retried turns one request
  * over the rate limit into four, and a page's worth of queries into a burst
- * that spends the next window's budget too. A 4xx is the API saying something
- * about *this* request, so repeating it unchanged can only fail again;
- * anything else — a 5xx, a dropped connection — keeps the retries.
+ * that spends the next window's budget too. A 4xx the service *stated* is it
+ * saying something about this request, so repeating it unchanged can only fail
+ * again.
+ *
+ * `isStatedByApi`, not `isApiError`: a 4xx from something in front of the
+ * service — a rewrite missing mid-deploy, a proxy's own error page — arrives
+ * as `http_error` and means this request never got there, which is exactly the
+ * case a retry is for. Treating it as stated would turn one broken route into
+ * every page reporting its data as gone.
  */
 function shouldRetry(failureCount: number, error: Error): boolean {
-  if (isApiError(error) && error.status >= 400 && error.status < 500) {
+  if (isStatedByApi(error) && error.status >= 400 && error.status < 500) {
     return false
   }
   return failureCount < RETRIES

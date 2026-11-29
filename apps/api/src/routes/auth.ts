@@ -13,6 +13,7 @@ import { LOGIN_EXAMPLE } from '../examples.ts'
 import {
   BAD_REQUEST_PROBLEM,
   CSRF_PROBLEM,
+  RATE_LIMIT_PROBLEM,
   VIEWER_TAG,
   json,
   jsonBody,
@@ -38,6 +39,7 @@ export const loginRoute = createRoute({
   middleware: [noStore()],
   request: { body: jsonBody(loginInputInputSchema, LOGIN_EXAMPLE) },
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     ...CSRF_PROBLEM,
     // No 401. Starting a sign-in cannot require one, and `startLogin` reports
     // a handle it could not resolve inside its own result rather than failing.
@@ -57,6 +59,7 @@ export const logoutRoute = createRoute({
   summary: 'End the app session and revoke the atproto grant',
   middleware: [noStore()],
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     ...CSRF_PROBLEM,
     204: { description: 'Signed out; the response clears the session cookie' },
   },
@@ -70,6 +73,7 @@ export const sessionRoute = createRoute({
   summary: 'Whether the viewer holds a working atproto grant',
   middleware: [noStore()],
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     200: json('The strict answer, not the cookie', sessionStateSchema),
   },
 })
@@ -82,6 +86,7 @@ export const viewerRoute = createRoute({
   summary: 'Who the app session says the viewer is',
   middleware: [noStore()],
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     200: json(
       'The signed-in account, or null when there is none',
       sessionUserSchema.nullable(),
@@ -102,6 +107,7 @@ export const localeRoute = createRoute({
   summary: 'The language for this request, from its cookie and Accept-Language',
   middleware: [noStore()],
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     200: json('The resolved locale', localeSchema),
   },
 })

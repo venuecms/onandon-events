@@ -14,6 +14,7 @@ import { noStore } from '../cache-policy.ts'
 import { CREATE_EVENT_EXAMPLE, GEOCODE_EXAMPLE } from '../examples.ts'
 import {
   CSRF_PROBLEM,
+  RATE_LIMIT_PROBLEM,
   REQUEST_PROBLEMS,
   json,
   jsonBody,
@@ -37,6 +38,7 @@ export const createEventRoute = createRoute({
     body: jsonBody(createEventInputInputSchema, CREATE_EVENT_EXAMPLE),
   },
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     ...CSRF_PROBLEM,
     ...REQUEST_PROBLEMS,
     401: problem(401, 'This endpoint needs a signed-in viewer', {
@@ -65,6 +67,7 @@ export const deleteEventRoute = createRoute({
   middleware: [noStore()],
   request: { params: eventRefInputSchema },
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     ...REQUEST_PROBLEMS,
     401: problem(401, 'This endpoint needs a signed-in viewer', {
       detail: 'Sign in to delete an event',
@@ -93,6 +96,7 @@ export const geocodeRoute = createRoute({
   middleware: [noStore()],
   request: { body: jsonBody(geocodeRequestInputSchema, GEOCODE_EXAMPLE) },
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     ...CSRF_PROBLEM,
     ...REQUEST_PROBLEMS,
     401: problem(401, 'This endpoint needs a signed-in viewer', {

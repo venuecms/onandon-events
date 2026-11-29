@@ -5,7 +5,7 @@ import {
 } from '@onandon/events-contracts'
 import { loadPublicMap } from '@onandon/events-core/map/read'
 import { publicCache } from '../cache-policy.ts'
-import { problem } from './viewer-route.ts'
+import { RATE_LIMIT_PROBLEM, problem } from './viewer-route.ts'
 import { PUBLIC } from '../security.ts'
 import type { RouteHandler } from '@hono/zod-openapi'
 import type { ApiEnv } from '../types.ts'
@@ -24,6 +24,7 @@ export const mapEventsRoute = createRoute({
   middleware: [publicCache()] as const,
   request: { query: eventFiltersInputSchema },
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     200: {
       description:
         "The pins and the index-wide counts. `scope` is 'needs-location' when nothing is filtered — there is nothing to plot yet and the page asks for a location",

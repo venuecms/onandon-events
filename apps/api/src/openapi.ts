@@ -103,12 +103,15 @@ and nothing a client can mint directly. Each operation says whether it needs
 one, works better with one, or ignores it. There are no API keys: a consumer
 authenticates as a viewer or not at all.
 
-**Rate limiting.** Two budgets a minute, one for reads and one for every
-method that writes, counted per session where a request carries one and per
-client address otherwise. An answer inside its budget carries
+**Rate limiting.** Per-minute budgets, counted per client address — or, for a
+caller no proxy reports an address for, per session. Reads, writes and proxied
+media each have their own, so a page's worth of images cannot spend your
+ability to read, and the health probe has a fourth. An answer inside its
+budget carries
 \`RateLimit-Limit\`, \`RateLimit-Remaining\` and \`RateLimit-Reset\`; over it,
 the answer is a 429 problem document with \`code: "rate_limited"\` and a
-\`Retry-After\` in seconds. \`/healthz\` and the ingest replay are exempt.
+\`Retry-After\` in seconds. The ingest replay is exempt for the scheduler that
+holds its bearer token, and nobody else.
 Deliberately a ceiling on abuse rather than a guarantee: where the counter
 behind it cannot answer, requests pass uncounted. Those carry no
 \`RateLimit-*\` headers at all, and neither do the public reads that are

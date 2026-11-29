@@ -19,7 +19,7 @@ import {
 import { loadVenueIdentity } from '@onandon/events-core/venues/presence'
 import { publicCache } from '../cache-policy.ts'
 import { VENUE_EXAMPLE } from '../examples.ts'
-import { problem } from './viewer-route.ts'
+import { RATE_LIMIT_PROBLEM, problem } from './viewer-route.ts'
 import { PUBLIC } from '../security.ts'
 import type { EventVenueIdentity } from '@onandon/events-core/venues/label'
 import type { RouteHandler } from '@hono/zod-openapi'
@@ -38,6 +38,7 @@ export const venueProfileRoute = createRoute({
   middleware: [publicCache()] as const,
   request: { params: venueRefInputSchema },
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     200: {
       description:
         'The venue identity. `known: false` for a DID this index has never seen publish or claim',
@@ -125,6 +126,7 @@ export const venueEventsRoute = createRoute({
   // the two halves joined, which only a caller holding both can satisfy.
   request: { params: venueRefInputSchema, query: pageRequestInputSchema },
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     200: {
       description: 'One page, in the index feed order and cursor',
       content: { 'application/json': { schema: venueEventsPayloadSchema } },
@@ -166,6 +168,7 @@ export const venueNewsRoute = createRoute({
   middleware: [publicCache()] as const,
   request: { params: venueRefInputSchema },
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     200: {
       description:
         'The posts. `degraded` is a feed that could not be read, as opposed to an account that posted nothing',
@@ -205,6 +208,7 @@ export const venueLabelRoute = createRoute({
   middleware: [publicCache()] as const,
   request: { params: venueRefInputSchema },
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     200: {
       description: 'The label, or null when nothing but the DID identifies it',
       content: { 'application/json': { schema: venueLabelPayloadSchema } },

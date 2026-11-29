@@ -80,6 +80,21 @@ export const NOT_FOUND_PROBLEM = {
  * reachable on a route that has no notion of ownership at all, and a consumer
  * that reads 403 as "not yours" would mis-report a misconfigured origin.
  */
+/**
+ * What the rate limiter answers, which every operation can give.
+ *
+ * It runs ahead of every route, so a 429 is reachable on all of them — the
+ * same reason `CSRF_PROBLEM` is declared on every unsafe method. The one
+ * exception is the ingest replay, exempt for the scheduler holding its bearer
+ * token. `openapi.test.ts` is what keeps a new route from forgetting it.
+ */
+export const RATE_LIMIT_PROBLEM = {
+  429: problem(429, 'This caller has spent its request budget for the minute', {
+    code: 'rate_limited',
+    detail: 'Too many requests, try again shortly',
+  }),
+}
+
 export const CSRF_PROBLEM = {
   403: problem(
     403,

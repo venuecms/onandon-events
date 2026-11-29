@@ -321,8 +321,7 @@ Development.
 | `REDIS_URL`                             | Same redis. Sessions, the activity log and the ingest lease all live there, so the two apps must share it or a viewer signed in on one is signed out on the other.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `CRON_SECRET`                           | **Check this is set**, and that the `ingest_cron_secret` Vault secret (§0.1) holds the same value — the schedule presents it as a bearer token, and a mismatch 401s every tick. An unset secret leaves the replay route open to any caller, which is a 300s function anyone can start. Same value as apps/web if that project has one.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `SERVICE_TOKEN`                         | **New variable**, and the **same value on both projects** (§2a). It identifies the web app's server renders so the rate limiter counts them against the viewer they answer rather than against the front end's egress address. It authorizes nothing — see §2a — so a mismatch is not a lockout, just a coarser limiter. Generate one with the command in §2a.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `RATE_LIMIT_READ_PER_MINUTE`            | Optional, default 600. Requests one caller may read a minute; `0` turns the ceiling off.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `RATE_LIMIT_WRITE_PER_MINUTE`           | Optional, default 120. The same for every method that writes. Both are plain knobs, so retuning them is an env change and a redeploy of the env, not a build.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `RATE_LIMIT_*_PER_MINUTE`               | Optional. The three request budgets, defaults 600/120/600 — see §2a for the table and what each covers. Plain knobs, so retuning them is an env change and a redeploy of the env, not a build.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `APP_URL`                               | **New value**: this service's own origin, `https://api.events.onandon.cc`. Not the web app's.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `OAUTH_CLIENT_ORIGIN`                   | **New variable**: the origin serving `/oauth/*`, which _is_ the OAuth client a PDS has on file. Set it to the **web app's** origin in the proxied arrangement — see §3. Unset it follows `APP_URL`, which moves the identity here and signs every viewer out.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `WEB_ORIGINS`                           | **New variable**: comma-separated origins the browser calls the API from — the web app's production domain first, then any preview domain. CORS and CSRF read it, and so does the front-end origin the ics/RSS links point at, so **the first entry must be the canonical web app**. Unset falls back to `APP_URL`, which would reject the web app and put API links in every subscriber's feed.                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
@@ -424,13 +423,30 @@ the env on both. Requests are never refused for the mismatch itself, so the
 order does not matter and there is no coordinated window — the cost of the gap
 is the coarser bucket above, for its duration.
 
-**The budgets.** Two per-minute ceilings per caller, `RATE_LIMIT_READ_PER_MINUTE`
-(600) and `RATE_LIMIT_WRITE_PER_MINUTE` (120), counted per session where a
-request carries one and per client address otherwise. Over the budget the
-answer is a 429 problem document carrying `Retry-After` and the `RateLimit-*`
-triple; `/healthz` and `/api/cron/replay` are exempt, the latter because its
-bearer check is the gate that matters there and a 429 would skip an ingest
-tick. Both are knobs, so retuning is an env change with no build.
+**The budgets.** Per-minute ceilings per caller, counted **per client address**
+— or per session for a caller no proxy reports an address for. The cookie is
+not the primary key on purpose: it is a value the caller chooses and nothing
+here validates it, so keying on it first would sell a fresh budget for the
+price of a random `atoll_sid`.
+
+| Knob                          | Default | Covers                                             |
+| ----------------------------- | ------- | -------------------------------------------------- |
+| `RATE_LIMIT_READ_PER_MINUTE`  | 600     | `GET`/`HEAD` on the API, and `/healthz` separately |
+| `RATE_LIMIT_WRITE_PER_MINUTE` | 120     | every method that writes                           |
+| `RATE_LIMIT_MEDIA_PER_MINUTE` | 600     | `/api/v2/media/*`, the proxied image bytes         |
+
+Four buckets, not three: media is counted apart from the reads because one
+feed page is a handful of API calls but a cache miss per card, and `/healthz`
+is counted apart from both so a load balancer's steady poll can never be
+refused for traffic elsewhere. Over a budget the answer is a 429 problem
+document carrying `Retry-After` and the `RateLimit-*` triple. `0` turns a
+ceiling off. All are knobs, so retuning is an env change and a redeploy of the
+env, with no build.
+
+`/api/cron/replay` is exempt **only for a caller presenting `CRON_SECRET`** —
+the scheduler, and nobody else. A 429 there would skip an ingest tick, but
+exempting the path would have left the one route that runs for 300 seconds
+uncapped for everybody who fails its bearer check.
 
 **With redis down, or absent, the limiter counts nothing and lets everything
 through.** That is deliberate and it is the direction to fail in: the ceiling
@@ -449,6 +465,20 @@ together would put every anonymous render behind one bucket and throttle the
 whole site the moment a header stopped being forwarded. A token-bearing render
 that forwards no address is in exactly that case and is skipped rather than
 charged to the front end's egress address.
+
+**The address is only as trustworthy as the edge in front.** It is read from
+`X-Forwarded-For`'s first entry, falling back to `X-Real-IP`, and that
+precedence is what makes per-viewer counting possible behind the rewrite — but
+it also means that if the edge _appends_ to a client-supplied header rather
+than replacing it, a caller picks its own identity: rotating junk gets an
+unlimited budget, and sending somebody else's address spends theirs. Which of
+those two the edge does is the same unknown as the one below, with the same
+probe. The limiter is written as a ceiling against loops, hot pages and
+scrapers, and is documented as such in `packages/core/src/http/rate-limit.ts`;
+nothing in it is an authorization check, and no route reads it as one. If the
+probe shows the header is caller-controlled, the fix is to count trailing
+entries from the right by a configured number of trusted hops — deliberately
+not guessed here, since a wrong default silently either forges or collapses.
 
 **Unverified, and the one thing to check on the first deploy.** Browser traffic
 reaches this service through the web project's rewrite, so there are two edges

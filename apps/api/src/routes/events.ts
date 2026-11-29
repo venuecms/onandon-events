@@ -17,7 +17,7 @@ import { normalizePageRequest } from '@onandon/events-core/events/page'
 import { countEvents, loadFeedPage } from '@onandon/events-core/events/store'
 import { publicCache } from '../cache-policy.ts'
 import { EVENT_EXAMPLE } from '../examples.ts'
-import { problem } from './viewer-route.ts'
+import { RATE_LIMIT_PROBLEM, problem } from './viewer-route.ts'
 import { ApiError, notFound } from '../errors.ts'
 import { PUBLIC } from '../security.ts'
 import type { RouteHandler } from '@hono/zod-openapi'
@@ -32,6 +32,7 @@ export const eventsRoute = createRoute({
   middleware: [publicCache()] as const,
   request: { query: eventsRequestInputSchema },
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     200: {
       description:
         'One page. The summary fields ride on the first (cursor-less) page only',
@@ -124,6 +125,7 @@ export const facetsRoute = createRoute({
   middleware: [publicCache()] as const,
   request: { query: facetQueryInputSchema },
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     200: {
       description: 'The matching options, most common first',
       content: {
@@ -163,6 +165,7 @@ export const eventRoute = createRoute({
   middleware: [publicCache()] as const,
   request: { params: eventRefInputSchema },
   responses: {
+    ...RATE_LIMIT_PROBLEM,
     200: {
       description: 'The event',
       content: {

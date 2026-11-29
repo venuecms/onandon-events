@@ -224,6 +224,28 @@ describe('every operation', () => {
     expect(missing).toEqual([])
   })
 
+  // The limiter runs ahead of every route, so a 429 is reachable on all of
+  // them — the same reason the 403 above is declared on every unsafe method.
+  // The ingest replay is the one exemption, for the scheduler that holds its
+  // bearer token.
+  it('declares the 429 the rate limiter answers, on every operation it can', () => {
+    const exempt = '/api/cron/replay'
+    const missing = operations()
+      .filter(({ path }) => path !== exempt)
+      .filter(({ operation }) => !('429' in (operation.responses ?? {})))
+      .map(({ method, path }) => `${method.toUpperCase()} ${path}`)
+
+    expect(missing).toEqual([])
+  })
+
+  it('does not promise a 429 on the route the scheduler is exempt from', () => {
+    const replay = operations().find(
+      ({ path }) => path === '/api/cron/replay',
+    )?.operation
+
+    expect(Object.keys(replay?.responses ?? {})).not.toContain('429')
+  })
+
   it('gives every problem document it declares an example', () => {
     const missing = operations().flatMap(({ method, path, operation }) =>
       Object.entries(operation.responses ?? {})

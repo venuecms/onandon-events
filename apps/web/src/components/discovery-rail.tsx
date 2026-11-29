@@ -268,7 +268,13 @@ export function DiscoveryRail({
     // `follows` for the same reason the rows take `following`: signed out there
     // is no pill, and reserving one would snap every name narrower when the
     // rows land.
-    suggestionsPanel = <FollowSuggestionsSkeleton follows={pills} />
+    // `accountHalf`, not `pills`: the skeleton reserves the column the rows
+    // will have, and a signed-in viewer's rows carry a pill as soon as their
+    // half of the payload lands. Reserving nothing snaps every name narrower
+    // at that moment.
+    suggestionsPanel = (
+      <FollowSuggestionsSkeleton follows={accountHalf !== 'none'} />
+    )
   } else if (suggestions.length > 0) {
     suggestionsPanel = (
       <FollowSuggestions

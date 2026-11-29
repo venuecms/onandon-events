@@ -36,7 +36,10 @@ is what holds.
 ```bash
 pnpm install
 export DATABASE_URL=postgres://…   # required; push the schema first, see below
-pnpm dev        # http://localhost:3000
+pnpm dev        # http://127.0.0.1:3000 — the IP literal, not localhost:
+                # a local sign-in goes through the atproto loopback client,
+                # which may only redirect to one, and the session cookie is
+                # written for whatever host the browser is on.
 pnpm test       # vitest across every package (PGlite in-process, no DATABASE_URL needed)
 pnpm typecheck  # tsc --noEmit per package
 pnpm build      # production build (vercel adapter)
@@ -154,12 +157,12 @@ A subdomain (`api-events.onandon.cc` beside `events.onandon.cc`) keeps
 `SameSite=Lax` working; a different registrable domain needs `SameSite=None` on
 the cookie first.
 
-| Variable              | Where      | Notes                                                                                                                                      |
-| --------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `VITE_API_BASE_URL`   | web, build | Origin the **browser** calls. Unset = same-origin. Inlined at build time, so a change needs a redeploy.                                    |
-| `API_BASE_URL`        | web, run   | Where **SSR** reaches the API. Set it to the API's direct origin: unset, a render asks its own public hostname and pays the CDN hop twice. |
-| `WEB_ORIGINS`         | api        | Front ends allowed to call it with credentials; CORS and CSRF read the same list, and its first entry names the canonical front end.       |
-| `OAUTH_CLIENT_ORIGIN` | api        | The origin serving `/oauth/*` — the client identity. Unset it follows `APP_URL`, which is the separate-origin arrangement above.           |
+| Variable              | Where      | Notes                                                                                                                                               |
+| --------------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `VITE_API_BASE_URL`   | web, build | Origin the **browser** calls. Unset = same-origin. Inlined at build time, so a change needs a redeploy.                                             |
+| `API_BASE_URL`        | web, run   | **Required.** Where **SSR** reaches the API, as a direct origin rather than back through this app's hostname. Unset, every render throws naming it. |
+| `WEB_ORIGINS`         | api        | Front ends allowed to call it with credentials; CORS and CSRF read the same list, and its first entry names the canonical front end.                |
+| `OAUTH_CLIENT_ORIGIN` | api        | The origin serving `/oauth/*` — the client identity. Unset it follows `APP_URL`, which is the separate-origin arrangement above.                    |
 
 ## Analytics
 

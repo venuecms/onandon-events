@@ -111,7 +111,7 @@ describe('siteShareCard', () => {
   it('shares the app icon as a small card when the origin is known', () => {
     const card = siteShareCard(translatorFor('en'), 'https://example.test')
     const tags = shareCardTags(card)
-    expect(content(tags, 'og:image')).toBe('https://example.test/icon-512.png')
+    expect(content(tags, 'og:image')).toBe('https://example.test/icon-maskable-512.png')
     expect(content(tags, 'twitter:card')).toBe('summary')
   })
 

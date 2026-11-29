@@ -1,0 +1,8 @@
+# This service's static output, and it is meant to stay empty.
+#
+# `vercel.json` names a build command (the migration push) and so has to name
+# an output directory too, and what Vercel serves from it wins over the
+# `rewrites` entry that sends everything else to the Hono app. An empty
+# directory is the point: left to the default, a project with no output
+# directory serves its root instead, which here is `src/`, `package.json` and
+# `DEPLOY.md`.

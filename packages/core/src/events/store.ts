@@ -64,7 +64,7 @@ import type {
   FollowCandidateRow,
   MapEventsRead,
 } from '../db/reads.ts'
-import type { DbClient } from '../db/migrations.ts'
+import type { DbClient } from '../db/schema.ts'
 import { knob, redisKeyPrefix, redisUrl } from '../config.ts'
 import { environmentKey } from '../redis.ts'
 import { hasExtras, ingestCutoffMs } from './parse.ts'

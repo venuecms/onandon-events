@@ -19,7 +19,7 @@ import {
   toExtras,
   withinIngestHorizon,
 } from './parse.ts'
-import { STORE_GENERATION } from '../db/migrations.ts'
+import { STORE_GENERATION } from '../db/schema.ts'
 import {
   addKnownRepos,
   deleteEvent,

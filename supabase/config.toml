@@ -1,0 +1,45 @@
+# Only the keys a migrations-only project reads. `supabase init` writes 400
+# lines configuring a local auth/storage/realtime stack this repo never starts:
+# the whole backend is apps/api, and Supabase is the Postgres under it.
+# major_version has to match the remote, or `db diff`'s shadow database
+# reports every difference between two Postgres releases as a schema change.
+project_id = "onandon-events"
+
+[db]
+major_version = 17
+
+# No port anywhere here: the stack backend hands each stack its own, so a local
+# Supabase cannot collide with another checkout's or with something already on
+# 54322. `supabase start` prints the one it chose.
+
+# The stack backend, which `--runtime native` lives behind: the local Supabase
+# runs as host processes, needing no container engine.
+[experimental]
+stack = true
+
+# Everything but the database, off — so `supabase start` brings up Postgres
+# alone instead of a minute of services nothing here connects to. Deliberately
+# not the `-x` flag: a launcher that forgets it starts them all.
+[api]
+enabled = false
+
+[auth]
+enabled = false
+
+[realtime]
+enabled = false
+
+[storage]
+enabled = false
+
+[studio]
+enabled = false
+
+[analytics]
+enabled = false
+
+[edge_runtime]
+enabled = false
+
+[local_smtp]
+enabled = false

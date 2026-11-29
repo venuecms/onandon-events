@@ -1,13 +1,14 @@
 import { PGlite } from '@electric-sql/pglite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { applyMigrations } from '../test/migrations.ts'
 import { clearDbSeam, installDbSeam, pgliteDb } from '../test/pglite.ts'
-import { MIGRATIONS, runMigrations } from './migrations.ts'
-import type { DbClient } from './migrations.ts'
+import type { DbClient } from './schema.ts'
 import type { getDb as GetDb } from './client.ts'
 
-// Real SQL against a real (WASM) Postgres: the schema's constraints, upsert
-// conflict targets, generated tsvector columns, and the migration runner all
-// behave here exactly as they will on Neon — no fake to drift.
+// Real SQL against a real (WASM) Postgres, applied from the same
+// supabase/migrations/ files `supabase db push` ships: the schema's
+// constraints, upsert conflict targets and generated tsvector columns behave
+// here exactly as they will on the deployed database — no fake to drift.
 
 let lite: PGlite
 
@@ -19,10 +20,10 @@ afterEach(async () => {
   await lite.close()
 })
 
-describe('runMigrations', () => {
+describe('the migrated schema', () => {
   it('indexes the lower(mode) expression the mode filter reads', async () => {
+    await applyMigrations(lite)
     const db = pgliteDb(lite)
-    await runMigrations(db)
     const { rows } = await db.query<{ indexname: string; indexdef: string }>(
       `select indexname, indexdef from pg_indexes
        where tablename = 'events' and indexname like 'events_mode%'`,
@@ -31,42 +32,30 @@ describe('runMigrations', () => {
     expect(rows[0].indexdef).toContain('lower(mode)')
   })
 
-  it('applies every migration and records each exactly once', async () => {
+  // Supabase serves `public` over PostgREST, so a table reachable by the
+  // project's anon key is readable and writable by anyone holding it. RLS on
+  // with no policy is what closes that; apps/api owns the tables and so is
+  // never subject to it.
+  it('leaves no table of the store exposed to PostgREST', async () => {
+    await applyMigrations(lite)
     const db = pgliteDb(lite)
-    await runMigrations(db)
-    const { rows } = await db.query<{ id: number; name: string }>(
-      `select id, name from schema_migrations order by id`,
+    const { rows } = await db.query<{ tablename: string; rls: boolean }>(
+      `select c.relname as tablename, c.relrowsecurity as rls
+       from pg_class c join pg_namespace n on n.oid = c.relnamespace
+       where n.nspname = 'public' and c.relkind = 'r'
+       order by c.relname`,
     )
-    expect(rows).toEqual(MIGRATIONS.map((m) => ({ id: m.id, name: m.name })))
-  })
-
-  it('is idempotent: a second run applies nothing and changes nothing', async () => {
-    const db = pgliteDb(lite)
-    await runMigrations(db)
-    const before = await db.query<{ id: number; applied_at: string }>(
-      `select id, applied_at::text as applied_at from schema_migrations order by id`,
+    expect(rows).toEqual([
+      { tablename: 'event_extras', rls: true },
+      { tablename: 'events', rls: true },
+      { tablename: 'meta', rls: true },
+      { tablename: 'repo_state', rls: true },
+      { tablename: 'venue_presence', rls: true },
+    ])
+    const { rows: policies } = await db.query(
+      `select policyname from pg_policies where schemaname = 'public'`,
     )
-    await runMigrations(db)
-    const after = await db.query<{ id: number; applied_at: string }>(
-      `select id, applied_at::text as applied_at from schema_migrations order by id`,
-    )
-    expect(after.rows).toEqual(before.rows)
-  })
-
-  it('answers the fully-migrated steady state with a single read', async () => {
-    const inner = pgliteDb(lite)
-    await runMigrations(inner)
-    let queries = 0
-    const counting: DbClient = {
-      query: async (text, values) => {
-        queries += 1
-        return inner.query(text, values)
-      },
-    }
-    await runMigrations(counting)
-    // The fast path: one applied-check, no lock, no transaction. This is the
-    // cost every serverless cold start pays on its first request.
-    expect(queries).toBe(1)
+    expect(policies).toEqual([])
   })
 })
 
@@ -74,8 +63,8 @@ describe('event store schema', () => {
   let db: DbClient
 
   beforeEach(async () => {
+    await applyMigrations(lite)
     db = pgliteDb(lite)
-    await runMigrations(db)
   })
 
   const KEY = {
@@ -290,10 +279,10 @@ describe('event store schema', () => {
     expect(await searchHits('event_extras', 'did', 'malo:*')).toEqual([KEY.did])
   })
 
-  it('adds the sidecar venue name to a table that predates it', async () => {
-    // The column arrives by `alter table` on an existing event_extras
-    // (VEN-1027), so a row written before it must read as naming no venue —
-    // not as an empty string, which the display rule would have to undo.
+  it('leaves the sidecar venue name null when a write omits it', async () => {
+    // Nullable with no default: a sidecar whose publisher emits no `venue` has
+    // to read as naming no venue, not as an empty string the display rule
+    // would then have to undo.
     await db.query(
       `insert into event_extras (did, rkey, artists, artist_names, search_text)
        values ($1, $2, '[]'::jsonb, '{}', '')`,
@@ -387,20 +376,23 @@ describe('getDb', () => {
     expect(await getDb()).toBeNull()
   })
 
-  it('serves the injected client and migrates it before first use', async () => {
+  it('serves the injected client', async () => {
+    await applyMigrations(lite)
     installDbSeam(pgliteDb(lite))
     const { getDb } = await freshClientModule()
     const db = await getDb()
     expect(db).not.toBeNull()
-    // The migration ran lazily: the schema is queryable with no explicit
-    // runMigrations call in sight.
     const { rows } = await db!.query<{ count: string }>(
       `select count(*)::text as count from events`,
     )
     expect(rows[0].count).toBe('0')
   })
 
-  it('migrates once per process across repeated calls', async () => {
+  // The schema is `supabase db push`'s job, not a request's. Handing back a
+  // connection to an unmigrated database is the whole point: a deploy that
+  // runs ahead of its push has to fail on the missing relation rather than
+  // create one, or the two copies of the schema diverge with nobody told.
+  it('does no DDL of its own', async () => {
     let queries = 0
     const inner = pgliteDb(lite)
     const counting: DbClient = {
@@ -411,11 +403,33 @@ describe('getDb', () => {
     }
     installDbSeam(counting)
     const { getDb } = await freshClientModule()
-    await getDb()
-    const afterFirst = queries
-    await getDb()
-    // Only the migration pass touches the connection here, so a second call
-    // adding zero queries proves the stamp held.
-    expect(queries).toBe(afterFirst)
+    const db = await getDb()
+    expect(queries).toBe(0)
+    await expect(db!.query(`select 1 from events`)).rejects.toThrow(/events/)
+  })
+})
+
+// The deploy leans on this: there is no in-place upgrade from the seven
+// hand-rolled migrations the live database was built by to this baseline, so
+// pointing `supabase db push` at that database has to refuse rather than
+// half-apply. The baseline creating its tables outright is what refuses —
+// `if not exists` would instead report success over live data, having enabled
+// RLS on five tables it did not create. apps/api/DEPLOY.md §0 states the
+// refusal; this is the assertion that it is true.
+describe('the baseline, pushed at a database that already has the schema', () => {
+  it('refuses, having applied nothing', async () => {
+    await applyMigrations(lite)
+    const before = await lite.query<{ count: number }>(
+      `select count(*)::int as count from pg_tables where schemaname = 'public'`,
+    )
+
+    await expect(applyMigrations(lite)).rejects.toThrow(/already exists/)
+
+    // Each file is one statement batch, so the failure takes the whole file
+    // with it rather than leaving a partial schema behind.
+    const after = await lite.query<{ count: number }>(
+      `select count(*)::int as count from pg_tables where schemaname = 'public'`,
+    )
+    expect(after.rows[0].count).toBe(before.rows[0].count)
   })
 })

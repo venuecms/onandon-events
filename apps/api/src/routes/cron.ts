@@ -52,8 +52,10 @@ export function replayHandler(
     const result = await replayFn()
     if (!result.ok) {
       // A stage that failed must show up as a failed invocation, not an ok
-      // response — Vercel's cron log is the only signal that the ingest
-      // pipeline is broken.
+      // response — the function log is the only signal that the ingest
+      // pipeline is broken. The pg_cron job that calls this cannot be: pg_net
+      // answers asynchronously, so the schedule succeeds the moment the
+      // request is queued.
       //
       // Which stage, and what it said, reach the log alone: a 5xx withholds
       // its detail, and apps/web returned the whole report — on a store

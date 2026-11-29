@@ -63,7 +63,7 @@ export type EventTimes = Pick<VenueEvent, 'createdAt' | 'startsAt' | 'endsAt'>
 //
 // Parameterized over the timestamp parser because two clocks share the structure and
 // must not fork on it: the JS ingest clock (eventTimeMs) and the pg retention clock
-// (pgOrderMs in db/migrations.ts).
+// (pgOrderMs in db/schema.ts).
 export function latestEventMs(
   event: EventTimes,
   parseTs: (value: string | undefined) => number | null,

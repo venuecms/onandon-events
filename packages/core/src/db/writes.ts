@@ -1,5 +1,5 @@
 // Postgres write path for the event store (VEN-972 stage 2, sole store since
-// VEN-980). Each function takes the DbConn rather than resolving it, so the
+// VEN-980). Each function takes the DbClient rather than resolving it, so the
 // PGlite tests drive the identical SQL production runs, and store.ts stays the
 // one place that resolves the connection.
 //
@@ -17,8 +17,8 @@ import {
   locationText,
   tokensOf,
 } from '../events/text.ts'
-import { orderTsSql, pgTsMs } from './migrations.ts'
-import type { DbConn } from './migrations.ts'
+import { orderTsSql, pgTsMs } from './schema.ts'
+import type { DbClient } from './schema.ts'
 import type { ExtrasTarget } from '../events/parse.ts'
 import type { RepoState } from '../events/store.ts'
 import type { EventExtras, EventLocation, VenueEvent } from '../events/types.ts'
@@ -64,7 +64,7 @@ export function extrasSearchText(extras: EventExtras): string {
 // ISO string Postgres can cast, or null — never a throw: record timestamps come
 // off the open network, and one unparseable date must not fail the statement that
 // carries 49 other events. The renderability bounds live with the schema's clock
-// (pgTsMs, db/migrations.ts); failing them here matters because a single
+// (pgTsMs, db/schema.ts); failing them here matters because a single
 // far-future record would otherwise pass the ingest gate, fail its whole pg chunk
 // deterministically, and wedge that repo's rev on every retry. Such an event
 // reads as undated.
@@ -287,7 +287,7 @@ function keyedRows(events: VenueEvent[]): EventRow[] {
 // deleted sidecar's tokens would stay in search_text with no row left to trigger
 // a refresh), and the distinct-guard keeps the steady state a read.
 export async function pgUpsertEvents(
-  db: DbConn,
+  db: DbClient,
   events: VenueEvent[],
 ): Promise<void> {
   const keyed = keyedRows(events)
@@ -334,7 +334,7 @@ export async function pgUpsertEvents(
 // *healing* any drifted row, which is why this runs unconditionally rather than
 // behind a did-the-sidecar-change check that would leave drift in place forever.
 async function refreshJoinedSearch(
-  db: DbConn,
+  db: DbClient,
   target: ExtrasTarget,
 ): Promise<void> {
   await db.query(
@@ -352,7 +352,7 @@ async function refreshJoinedSearch(
 // last one said, so every column it owns is in the conflict set. Leaving one out
 // would let a cleared venue name (or lineup) survive forever.
 export async function pgUpsertExtras(
-  db: DbConn,
+  db: DbClient,
   target: ExtrasTarget,
   extras: EventExtras,
 ): Promise<void> {
@@ -380,7 +380,7 @@ export async function pgUpsertExtras(
 }
 
 export async function pgDeleteExtras(
-  db: DbConn,
+  db: DbClient,
   target: ExtrasTarget,
 ): Promise<void> {
   await db.query(`delete from event_extras where did = $1 and rkey = $2`, [
@@ -421,7 +421,7 @@ function noSurvivingTwinSql(survives = 'true'): string {
 // the not-exists guard would never pass. A crash between the two leaves an orphan
 // sidecar — a normal store state anyway, since sidecars arrive before their
 // events during replay.
-export async function pgDeleteEvent(db: DbConn, uri: string): Promise<void> {
+export async function pgDeleteEvent(db: DbClient, uri: string): Promise<void> {
   await db.query(`delete from events where uri = $1`, [uri])
   const id = parseAtUri(uri)
   if (!id) return
@@ -456,7 +456,7 @@ export async function pgDeleteEvent(db: DbConn, uri: string): Promise<void> {
 // repo B stays unwalked for a window, A's sidecar goes and B cannot re-create
 // it. Split from the CTE because it is globally idempotent.
 export async function pgTrimEvents(
-  db: DbConn,
+  db: DbClient,
   cutoffMs: number,
 ): Promise<void> {
   const cutoff = new Date(cutoffMs).toISOString()
@@ -485,7 +485,7 @@ export async function pgTrimEvents(
 // lives in the payload and beats this column at read time, so a fill can never
 // shadow what the record currently says. A missing row writes nothing.
 export async function pgSetEventCid(
-  db: DbConn,
+  db: DbClient,
   uri: string,
   cid: string,
 ): Promise<void> {
@@ -496,7 +496,7 @@ export async function pgSetEventCid(
 }
 
 export async function pgSetMeta(
-  db: DbConn,
+  db: DbClient,
   field: string,
   value: string,
 ): Promise<void> {
@@ -512,7 +512,7 @@ export async function pgSetMeta(
 // Row existence in repo_state *is* membership of the known-repo set, so
 // registering a repo must not disturb state an earlier sync already recorded.
 export async function pgAddKnownRepos(
-  db: DbConn,
+  db: DbClient,
   dids: string[],
 ): Promise<void> {
   if (!dids.length) return
@@ -525,7 +525,7 @@ export async function pgAddKnownRepos(
 }
 
 export async function pgMarkRepoSynced(
-  db: DbConn,
+  db: DbClient,
   did: string,
   atMs: number,
 ): Promise<void> {
@@ -541,7 +541,7 @@ export async function pgMarkRepoSynced(
 // is the one column this writer never owns — it belongs to pgMarkRepoSynced,
 // which the sweep calls on its own cadence.
 export async function pgSetRepoState(
-  db: DbConn,
+  db: DbClient,
   did: string,
   state: RepoState,
 ): Promise<void> {
@@ -566,7 +566,7 @@ export async function pgSetRepoState(
 }
 
 export async function pgSetVenuePresence(
-  db: DbConn,
+  db: DbClient,
   did: string,
   json: string,
 ): Promise<void> {
@@ -580,7 +580,7 @@ export async function pgSetVenuePresence(
 }
 
 export async function pgDeleteVenuePresence(
-  db: DbConn,
+  db: DbClient,
   did: string,
 ): Promise<void> {
   await db.query(`delete from venue_presence where did = $1`, [did])

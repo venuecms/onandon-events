@@ -4,7 +4,7 @@ import { freshStore } from '../test/store-seams.ts'
 import { usePgStore } from '../test/store-fixture.ts'
 import type * as StoreModule from './store.ts'
 import type { PostActivityUpsert } from './store.ts'
-import type { DbClient } from '../db/migrations.ts'
+import type { DbClient } from '../db/schema.ts'
 import type { VenueEvent } from './types.ts'
 
 // The social activity log, which stays in redis by design — bounded, hot and

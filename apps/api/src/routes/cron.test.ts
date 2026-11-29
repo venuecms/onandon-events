@@ -65,8 +65,9 @@ describe('GET /api/cron/replay', () => {
     expect(replay).toHaveBeenCalledTimes(1)
   })
 
-  // Vercel's cron log is the only signal that ingest is broken, and it reads
-  // the invocation's status.
+  // The function log is the only signal that ingest is broken, and it reads
+  // the invocation's status. The pg_cron job cannot be that signal: pg_net
+  // queues the request and the schedule succeeds without waiting.
   it('fails the invocation when a stage failed', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const { response } = get(
@@ -81,8 +82,7 @@ describe('GET /api/cron/replay', () => {
   // apps/web returned the whole report on a 500, which on a store failure is
   // a pg error naming the host and the role — and this route answers
   // unauthenticated whenever CRON_SECRET is unset. The operator reads the
-  // report in the function's own log instead, which is where they are already
-  // looking when a cron goes red.
+  // report in the function's own log instead.
   it('keeps the report out of the response and writes it to the log', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     const failed = {

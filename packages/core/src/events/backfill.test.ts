@@ -14,7 +14,7 @@ import {
 import type { FetchLike, ReconcileBudget } from './backfill.ts'
 import type { RepoState } from './store.ts'
 import { usePgStore } from '../test/store-fixture.ts'
-import { STORE_GENERATION } from '../db/migrations.ts'
+import { STORE_GENERATION } from '../db/schema.ts'
 import {
   addKnownRepo,
   getKnownRepos,

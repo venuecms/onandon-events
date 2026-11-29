@@ -108,6 +108,17 @@ describe('siteShareCard', () => {
     expect(card.description).toMatch(/events/)
   })
 
+  it('shares the app icon as a small card when the origin is known', () => {
+    const card = siteShareCard(translatorFor('en'), 'https://example.test')
+    const tags = shareCardTags(card)
+    expect(content(tags, 'og:image')).toBe('https://example.test/icon-512.png')
+    expect(content(tags, 'twitter:card')).toBe('summary')
+  })
+
+  it('omits the image without an origin to make it absolute', () => {
+    expect(siteShareCard(translatorFor('en')).image).toBeUndefined()
+  })
+
   it('is written in the viewer’s language', () => {
     const card = siteShareCard(translatorFor('sv'))
     expect(card.title).toBe(

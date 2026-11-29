@@ -12,7 +12,7 @@ export type ShareCard = {
   /** Omitted when empty, so the root's description still applies. */
   description?: string
   type: 'website' | 'article'
-  image?: { url: string; alt: string }
+  image?: { url: string; alt: string; square?: boolean }
 }
 
 type MetaTags = NonNullable<AnyRouteMatch['meta']>
@@ -29,7 +29,8 @@ export function shareCardTags(card: ShareCard): MetaTags {
     { property: 'og:site_name', content: BRAND_NAME },
     {
       name: 'twitter:card',
-      content: card.image ? 'summary_large_image' : 'summary',
+      content:
+        card.image && !card.image.square ? 'summary_large_image' : 'summary',
     },
   ]
   if (card.description) {
@@ -48,7 +49,10 @@ export function shareCardTags(card: ShareCard): MetaTags {
   return tags
 }
 
-export function siteShareCard(t: Translator): ShareCard {
+const SITE_SHARE_IMAGE = '/icon-512.png'
+
+/** Without an origin there is no image: a crawler can't resolve a rooted path. */
+export function siteShareCard(t: Translator, origin?: string): ShareCard {
   // Name and tagline: the name alone would just repeat og:site_name.
   const title = `${BRAND_NAME} — ${t('meta.tagline')}`
   return {
@@ -56,6 +60,9 @@ export function siteShareCard(t: Translator): ShareCard {
     title,
     description: t('meta.description'),
     type: 'website',
+    image: origin
+      ? { url: `${origin}${SITE_SHARE_IMAGE}`, alt: BRAND_NAME, square: true }
+      : undefined,
   }
 }
 

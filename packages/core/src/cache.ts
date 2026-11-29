@@ -17,7 +17,12 @@ export const CACHE_TTL_SECONDS = 120
 // A slow redis must cost a read this much at most. Its own client, because the
 // store's queues commands indefinitely while it reconnects.
 const REDIS_TIMEOUT_MS = 250
-const getCacheRedisClient = failFastRedisClient('cache')
+
+// Tight, unlike the per-viewer caches': what a miss here costs is one Postgres
+// read, so waiting out a cold instance's handshake would be slower than simply
+// going to the store and letting the connection warm for the next read.
+const CONNECT_BUDGET_MS = 250
+const getCacheRedisClient = failFastRedisClient('cache', CONNECT_BUDGET_MS)
 
 // A default feed page fits; a very large response stays in memory and the CDN
 // rather than taking up shared memory for two minutes.
@@ -103,11 +108,10 @@ async function withTimeout<T>(operation: Promise<T>): Promise<T> {
 
 async function readRemote(key: string): Promise<Entry | null> {
   try {
-    const read = async () => {
-      const redis = await getCacheRedisClient()
-      return redis ? redis.get(key) : null
-    }
-    const raw = await withTimeout(read())
+    // Taken before the clock starts, so the handshake is held to its own budget
+    // rather than eating the command's.
+    const redis = await getCacheRedisClient()
+    const raw = redis ? await withTimeout(redis.get(key)) : null
     if (typeof raw !== 'string') return null
     const entry = JSON.parse(raw) as Entry
     return entry.expiresAt > Date.now() ? entry : null
@@ -123,11 +127,8 @@ async function writeRemote(key: string, entry: Entry): Promise<void> {
   try {
     const raw = JSON.stringify(entry)
     if (Buffer.byteLength(raw) > MAX_REMOTE_ENTRY_BYTES) return
-    const write = async () => {
-      const redis = await getCacheRedisClient()
-      if (redis) await redis.set(key, raw, { EX: CACHE_TTL_SECONDS })
-    }
-    await withTimeout(write())
+    const redis = await getCacheRedisClient()
+    if (redis) await withTimeout(redis.set(key, raw, { EX: CACHE_TTL_SECONDS }))
   } catch (error) {
     console.error('[cache] write failed', error)
   }

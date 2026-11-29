@@ -46,9 +46,20 @@ export type FailFastRedisClient = Awaited<ReturnType<typeof connectRedis>>
  * Resolves to `null` when REDIS_URL is not configured. Neither a failed
  * connect nor a dead connection is memoized: the next caller gets a fresh
  * connection attempt instead of a stale error or a closed client.
+ *
+ * `connectBudgetMs` bounds how long a caller waits for the handshake, and
+ * answers `null` — "no redis for this call" — past it. It belongs here rather
+ * than in a caller's own deadline because that deadline bounds a *command*: a
+ * cold instance's first read would otherwise spend the whole of it on the
+ * connect and read as a hard failure. The attempt outlives the budget, so the
+ * next caller finds the connection ready instead of starting another.
+ *
+ * Without a budget a caller waits on connectTimeout, which is what the callers
+ * that have no degraded mode — sessions, the OAuth handshake — need.
  */
 export function failFastRedisClient(
   label: string,
+  connectBudgetMs?: number,
 ): () => Promise<FailFastRedisClient | null> {
   let clientPromise: Promise<FailFastRedisClient | null> | undefined
   return () => {
@@ -68,6 +79,25 @@ export function failFastRedisClient(
         if (clientPromise === attempt) clientPromise = undefined
       })
     }
-    return clientPromise
+    return connectBudgetMs === undefined
+      ? clientPromise
+      : withBudget(clientPromise, connectBudgetMs)
+  }
+}
+
+// Resolves `null` rather than rejecting, so a connect still in progress reaches
+// the caller as the no-redis case it already handles.
+async function withBudget(
+  clientPromise: Promise<FailFastRedisClient | null>,
+  budgetMs: number,
+): Promise<FailFastRedisClient | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const expiry = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), budgetMs)
+  })
+  try {
+    return await Promise.race([clientPromise, expiry])
+  } finally {
+    clearTimeout(timer)
   }
 }

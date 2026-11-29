@@ -33,7 +33,15 @@ const TTL_SECONDS = 120
 const MAX_ENTRY_BYTES = 256 * 1024
 
 const REDIS_TIMEOUT_MS = 250
-const getListsRedisClient = failFastRedisClient('viewer-lists')
+
+// Generous against the command deadline, because what it is weighed against is
+// not that deadline but the walk a miss costs: a second spent connecting is far
+// cheaper than paginating the collection out of the PDS.
+const CONNECT_BUDGET_MS = 1_000
+const getListsRedisClient = failFastRedisClient(
+  'viewer-lists',
+  CONNECT_BUDGET_MS,
+)
 
 // Bump when the stored shape changes incompatibly.
 const CACHE_VERSION = 'v1'
@@ -63,20 +71,22 @@ export type SubjectsCacheDeps = {
   dropCached: (key: string) => Promise<void>
 }
 
+// Each takes the client before starting the clock below, so the handshake is
+// held to its own budget rather than eating the command's.
 const redisDeps: SubjectsCacheDeps = {
   readCached: async (key) => {
     const redis = await getListsRedisClient()
-    return redis ? redis.get(key) : null
+    return redis ? withTimeout(redis.get(key)) : null
   },
   writeCached: async (key, raw) => {
     const redis = await getListsRedisClient()
     if (!redis) return
-    await redis.set(key, raw, { EX: TTL_SECONDS })
+    await withTimeout(redis.set(key, raw, { EX: TTL_SECONDS }))
   },
   dropCached: async (key) => {
     const redis = await getListsRedisClient()
     if (!redis) return
-    await redis.del(key)
+    await withTimeout(redis.del(key))
   },
 }
 
@@ -158,7 +168,7 @@ async function readStored(
   deps: SubjectsCacheDeps,
 ): Promise<string[] | null> {
   try {
-    const raw = await withTimeout(deps.readCached(key))
+    const raw = await deps.readCached(key)
     return typeof raw === 'string' ? parseSubjects(raw) : null
   } catch (error) {
     console.error('[viewer-lists] read failed', error)
@@ -176,7 +186,7 @@ async function writeStored(
   try {
     const raw = JSON.stringify({ subjects })
     if (Buffer.byteLength(raw) > MAX_ENTRY_BYTES) return
-    await withTimeout(deps.writeCached(key, raw))
+    await deps.writeCached(key, raw)
   } catch (error) {
     console.error('[viewer-lists] write failed', error)
   }
@@ -184,7 +194,7 @@ async function writeStored(
 
 async function dropStored(key: string, deps: SubjectsCacheDeps): Promise<void> {
   try {
-    await withTimeout(deps.dropCached(key))
+    await deps.dropCached(key)
   } catch (error) {
     console.error('[viewer-lists] drop failed', error)
   }

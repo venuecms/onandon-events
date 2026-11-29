@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { environmentKey } from './redis.ts'
+import { createClient } from 'redis'
+import { environmentKey, failFastRedisClient } from './redis.ts'
+
+vi.mock('redis', () => ({ createClient: vi.fn() }))
 
 describe('environmentKey', () => {
   afterEach(() => {
@@ -33,5 +36,98 @@ describe('environmentKey', () => {
     vi.stubEnv('VERCEL_ENV', 'preview')
     vi.stubEnv('DEPLOY_ENV', 'production')
     expect(environmentKey('venue:v1')).toBe('venue:v1')
+  })
+})
+
+type FakeClient = { connect: () => Promise<void>; on: () => void }
+
+function fakeClient(connectMs: number): {
+  client: FakeClient
+  connects: () => number
+} {
+  let connects = 0
+  return {
+    connects: () => connects,
+    client: {
+      on: () => {},
+      connect: () => {
+        connects += 1
+        return new Promise((resolve) => setTimeout(resolve, connectMs))
+      },
+    },
+  }
+}
+
+function stubConnect(connectMs: number): () => number {
+  const { client, connects } = fakeClient(connectMs)
+  vi.mocked(createClient).mockReturnValue(
+    client as unknown as ReturnType<typeof createClient>,
+  )
+  return connects
+}
+
+describe('failFastRedisClient connect budget', () => {
+  beforeEach(() => {
+    vi.mocked(createClient).mockReset()
+    vi.stubEnv('REDIS_URL', 'redis://stub')
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('answers null when REDIS_URL is not configured', async () => {
+    vi.stubEnv('REDIS_URL', undefined)
+    const get = failFastRedisClient('test', 50)
+    await expect(get()).resolves.toBeNull()
+  })
+
+  // The bug this budget exists for: a connect slower than a caller's per-command
+  // deadline but far faster than the PDS walk the cache stands in for. Charged
+  // to the command deadline it read as a hard error and a miss on every cold
+  // instance.
+  it('waits for a connect that finishes inside the budget', async () => {
+    stubConnect(120)
+    const get = failFastRedisClient('test', 1_000)
+    await expect(get()).resolves.not.toBeNull()
+  })
+
+  it('answers null for a connect that overruns the budget', async () => {
+    stubConnect(200)
+    const get = failFastRedisClient('test', 50)
+    await expect(get()).resolves.toBeNull()
+  })
+
+  // Overrunning the budget must not abandon the attempt: the connection carries
+  // on warming so the next caller finds it ready, rather than every caller
+  // paying its own handshake.
+  it('keeps one overrunning attempt alive for the next caller', async () => {
+    const connects = stubConnect(150)
+    const get = failFastRedisClient('test', 50)
+
+    await expect(get()).resolves.toBeNull()
+    await new Promise((resolve) => setTimeout(resolve, 150))
+
+    await expect(get()).resolves.not.toBeNull()
+    expect(connects()).toBe(1)
+  })
+
+  // The three reads a For You render fires arrive together on a cold instance.
+  it('shares one handshake between callers that arrive together', async () => {
+    const connects = stubConnect(60)
+    const get = failFastRedisClient('test', 1_000)
+
+    const answers = await Promise.all([get(), get(), get()])
+
+    expect(answers.every((client) => client !== null)).toBe(true)
+    expect(connects()).toBe(1)
+  })
+
+  // Sessions and the OAuth handshake cannot degrade to "no redis", so their
+  // getter passes no budget and waits on connectTimeout instead.
+  it('waits however long it takes when given no budget', async () => {
+    stubConnect(120)
+    const get = failFastRedisClient('test')
+    await expect(get()).resolves.not.toBeNull()
   })
 })

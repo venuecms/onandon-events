@@ -6,6 +6,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { dirname, resolve } from 'node:path'
+import { parseCsvList } from '@onandon/events-core/config'
 import { build } from 'esbuild'
 import { bundleOptions, esbuildTarget } from '../../build.ts'
 import { PACKAGE_DIR } from '../../paths.ts'
@@ -37,6 +38,7 @@ export interface FunctionConfig {
   readonly shouldAddHelpers: false
   readonly supportsResponseStreaming: true
   readonly maxDuration?: number
+  readonly regions?: readonly string[]
 }
 
 export interface BuildOutputConfig {
@@ -76,6 +78,7 @@ export function runtimeTarget(runtime: string): string {
 export function functionConfig(
   runtime: string,
   maxDuration?: number,
+  regions?: readonly string[],
 ): FunctionConfig {
   return {
     runtime,
@@ -84,7 +87,26 @@ export function functionConfig(
     shouldAddHelpers: false,
     supportsResponseStreaming: true,
     ...(maxDuration === undefined ? {} : { maxDuration }),
+    ...(regions === undefined ? {} : { regions }),
   }
+}
+
+const REGION_ID = /^[a-z]{3}\d$/
+
+/**
+ * `FUNCTION_REGIONS` ("arn1,fra1") pins the functions beside the data
+ * stores; unset leaves the platform default. A malformed value fails the
+ * build — deployed, it would only surface as the latency coming back.
+ */
+export function planRegions(raw: string | undefined): string[] | undefined {
+  const regions = parseCsvList(raw)
+  const invalid = regions.filter((region) => !REGION_ID.test(region))
+  if (invalid.length > 0) {
+    throw new Error(
+      `FUNCTION_REGIONS entries are not Vercel region ids: ${invalid.join(' ')}`,
+    )
+  }
+  return regions.length > 0 ? regions : undefined
 }
 
 /**
@@ -102,6 +124,7 @@ export interface BuildOutputOptions {
   readonly packageDir?: string
   readonly outputDir?: string
   readonly nodeVersion?: string
+  readonly regions?: readonly string[]
   readonly log?: (message: string) => void
 }
 
@@ -112,6 +135,7 @@ export async function writeBuildOutput(
   const packageDir = options.packageDir ?? PACKAGE_DIR
   const log = options.log ?? ((message: string) => console.info(message))
   const runtime = planRuntime(options.nodeVersion ?? process.version)
+  const regions = options.regions ?? planRegions(process.env.FUNCTION_REGIONS)
 
   const outputDir = options.outputDir ?? resolve(packageDir, OUTPUT_DIRECTORY)
   rmSync(outputDir, { recursive: true, force: true })
@@ -130,7 +154,7 @@ export async function writeBuildOutput(
   )
   writeFileSync(
     resolve(dirname(bundle), '.vc-config.json'),
-    `${JSON.stringify(functionConfig(runtime), null, 2)}\n`,
+    `${JSON.stringify(functionConfig(runtime, undefined, regions), null, 2)}\n`,
   )
 
   // A copy, not a symlink: a `.func` that silently deployed empty would show only as ingest stopping.
@@ -140,7 +164,7 @@ export async function writeBuildOutput(
   writeFileSync(
     resolve(dirname(replay), '.vc-config.json'),
     `${JSON.stringify(
-      functionConfig(runtime, REPLAY_MAX_DURATION_SECONDS),
+      functionConfig(runtime, REPLAY_MAX_DURATION_SECONDS, regions),
       null,
       2,
     )}\n`,

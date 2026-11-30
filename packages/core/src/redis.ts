@@ -34,12 +34,34 @@ async function connectRedis(url: string, label: string) {
 
 export type FailFastRedisClient = Awaited<ReturnType<typeof connectRedis>>
 
+const registeredGetters = new Map<
+  string,
+  () => Promise<FailFastRedisClient | null>
+>()
+
+/**
+ * Starts the named clients' connections, so a cold instance pays the TLS
+ * handshakes alongside its first request instead of inside its first reads.
+ * By name, not "everything registered": each connection counts against the
+ * provider's client cap on every instance, warmed or not used.
+ */
+export function warmRedisClients(labels: readonly string[]): number {
+  let kicked = 0
+  for (const label of labels) {
+    const getter = registeredGetters.get(label)
+    if (!getter) continue
+    getter().catch(() => undefined)
+    kicked += 1
+  }
+  return kicked
+}
+
 /** Neither a failed connect nor a dead connection is memoized. */
 export function failFastRedisClient(
   label: string,
 ): () => Promise<FailFastRedisClient | null> {
   let clientPromise: Promise<FailFastRedisClient | null> | undefined
-  return () => {
+  const getter = () => {
     if (!clientPromise) {
       const attempt = (async () => {
         const url = redisUrl()
@@ -52,10 +74,19 @@ export function failFastRedisClient(
         return client
       })()
       clientPromise = attempt
-      attempt.catch(() => {
-        if (clientPromise === attempt) clientPromise = undefined
-      })
+      attempt.then(
+        (client) => {
+          // "No url yet" is not an answer to keep: the next call re-reads env.
+          if (client === null && clientPromise === attempt)
+            clientPromise = undefined
+        },
+        () => {
+          if (clientPromise === attempt) clientPromise = undefined
+        },
+      )
     }
     return clientPromise
   }
+  registeredGetters.set(label, getter)
+  return getter
 }

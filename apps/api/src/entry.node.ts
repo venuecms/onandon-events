@@ -19,8 +19,10 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 
 const { createApp } = await import('./app.ts')
 const { withForwardedProto } = await import('./forwarded.ts')
+const { warmBackends } = await import('@onandon/events-core/warmup')
 
 const app = createApp()
+warmBackends()
 // A host's own TLS-terminating proxy hands this plain http too.
 const fetch: typeof app.fetch = (request, env, executionCtx) =>
   app.fetch(withForwardedProto(request), env, executionCtx)

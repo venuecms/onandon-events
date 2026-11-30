@@ -3,6 +3,7 @@ import {
   cachedSubjects,
   invalidateSubjects,
   resetSubjectsCache,
+  subjectsGenerationCount,
   subjectsKey,
 } from './viewer-lists.ts'
 import type { SubjectsCacheDeps } from './viewer-lists.ts'
@@ -150,6 +151,139 @@ describe('cachedSubjects', () => {
   })
 })
 
+function seedEntry(
+  deps: ReturnType<typeof fakeDeps>,
+  subjects: string[],
+  fetchedAt?: number,
+): void {
+  deps.store.set(
+    subjectsKey(VIEWER, COLLECTION),
+    JSON.stringify(
+      fetchedAt === undefined ? { subjects } : { subjects, fetchedAt },
+    ),
+  )
+}
+
+function storedSubjects(deps: ReturnType<typeof fakeDeps>): string[] {
+  const raw = deps.store.get(subjectsKey(VIEWER, COLLECTION))
+  if (raw === undefined) return []
+  return (JSON.parse(raw) as { subjects: string[] }).subjects
+}
+
+describe('stale entries', () => {
+  it('serves a stale entry at once and refreshes it in the background', async () => {
+    const deps = fakeDeps()
+    seedEntry(deps, ['at://old'], 0)
+    const load = vi.fn(async () => ['at://new'])
+
+    await expect(
+      cachedSubjects(VIEWER, COLLECTION, load, deps),
+    ).resolves.toEqual(['at://old'])
+    expect(load).toHaveBeenCalledTimes(1)
+
+    await vi.waitFor(() => expect(storedSubjects(deps)).toEqual(['at://new']))
+    await expect(
+      cachedSubjects(VIEWER, COLLECTION, vi.fn(), deps),
+    ).resolves.toEqual(['at://new'])
+  })
+
+  it('never walks for a fresh entry', async () => {
+    const deps = fakeDeps()
+    seedEntry(deps, ['at://kept'], Date.now())
+    const load = vi.fn(async () => ['at://unused'])
+
+    await expect(
+      cachedSubjects(VIEWER, COLLECTION, load, deps),
+    ).resolves.toEqual(['at://kept'])
+    await Promise.resolve()
+    expect(load).not.toHaveBeenCalled()
+  })
+
+  it('treats an entry from before the stamp existed as stale', async () => {
+    const deps = fakeDeps()
+    seedEntry(deps, ['at://old'])
+    const load = vi.fn(async () => ['at://new'])
+
+    await expect(
+      cachedSubjects(VIEWER, COLLECTION, load, deps),
+    ).resolves.toEqual(['at://old'])
+    await vi.waitFor(() => expect(storedSubjects(deps)).toEqual(['at://new']))
+  })
+
+  it('shares one background walk across stale reads', async () => {
+    const deps = fakeDeps()
+    seedEntry(deps, ['at://old'], 0)
+    let finishWalk: (subjects: string[]) => void = () => undefined
+    const walk = new Promise<string[]>((resolve) => {
+      finishWalk = resolve
+    })
+    const load = vi.fn(() => walk)
+
+    await expect(
+      cachedSubjects(VIEWER, COLLECTION, load, deps),
+    ).resolves.toEqual(['at://old'])
+    await expect(
+      cachedSubjects(VIEWER, COLLECTION, load, deps),
+    ).resolves.toEqual(['at://old'])
+    expect(load).toHaveBeenCalledTimes(1)
+
+    finishWalk(['at://new'])
+    await vi.waitFor(() => expect(storedSubjects(deps)).toEqual(['at://new']))
+  })
+
+  it('bars a refresh overtaken by a save from storing its pre-save list', async () => {
+    const deps = fakeDeps()
+    seedEntry(deps, ['at://old'], 0)
+    let finishWalk: (subjects: string[]) => void = () => undefined
+    const walk = new Promise<string[]>((resolve) => {
+      finishWalk = resolve
+    })
+
+    await cachedSubjects(VIEWER, COLLECTION, () => walk, deps)
+    await invalidateSubjects(VIEWER, COLLECTION, deps)
+    finishWalk(['at://pre-save'])
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(deps.store.has(subjectsKey(VIEWER, COLLECTION))).toBe(false)
+  })
+
+  it('bars a refresh overtaken by a save on another instance', async () => {
+    const deps = fakeDeps()
+    seedEntry(deps, ['at://old'], 0)
+    let finishWalk: (subjects: string[]) => void = () => undefined
+    const walk = new Promise<string[]>((resolve) => {
+      finishWalk = resolve
+    })
+
+    await cachedSubjects(VIEWER, COLLECTION, () => walk, deps)
+    // The other instance drops the entry and leaves its barrier; this
+    // process's generations never hear of it.
+    deps.store.delete(subjectsKey(VIEWER, COLLECTION))
+    deps.store.set(
+      `${subjectsKey(VIEWER, COLLECTION)}:saved`,
+      'another-instance-save',
+    )
+    finishWalk(['at://pre-save'])
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(deps.store.has(subjectsKey(VIEWER, COLLECTION))).toBe(false)
+  })
+
+  it('keeps answering from the stale entry when the refresh walk fails', async () => {
+    const deps = fakeDeps()
+    seedEntry(deps, ['at://old'], 0)
+    const load = vi
+      .fn<() => Promise<string[]>>()
+      .mockRejectedValue(new Error('pds down'))
+
+    await expect(
+      cachedSubjects(VIEWER, COLLECTION, load, deps),
+    ).resolves.toEqual(['at://old'])
+    await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(1))
+    expect(storedSubjects(deps)).toEqual(['at://old'])
+  })
+})
+
 describe('invalidateSubjects', () => {
   it('makes the next read walk again, in both layers', async () => {
     const deps = fakeDeps()
@@ -164,7 +298,7 @@ describe('invalidateSubjects', () => {
     await expect(
       cachedSubjects(VIEWER, COLLECTION, load, deps),
     ).resolves.toEqual(['at://after'])
-    expect(deps.store.size).toBe(1)
+    expect(storedSubjects(deps)).toEqual(['at://after'])
   })
 
   it('never lets a failed drop reach the write that triggered it', async () => {
@@ -214,7 +348,7 @@ describe('invalidateSubjects', () => {
     releaseWrite()
     await reading
 
-    expect(deps.store.size).toBe(0)
+    expect(deps.store.has(subjectsKey(VIEWER, COLLECTION))).toBe(false)
   })
 
   it('does not let a walk already in flight cache its pre-write answer', async () => {
@@ -229,7 +363,7 @@ describe('invalidateSubjects', () => {
     finishWalk(['at://before-the-save'])
 
     await expect(inFlight).resolves.toEqual(['at://before-the-save'])
-    expect(deps.store.size).toBe(0)
+    expect(deps.store.has(subjectsKey(VIEWER, COLLECTION))).toBe(false)
 
     const load = vi.fn(async () => ['at://before-the-save', 'at://just-saved'])
     await expect(
@@ -281,5 +415,20 @@ describe('invalidateSubjects', () => {
       cachedSubjects('did:plc:other', COLLECTION, load, deps),
     ).resolves.toEqual(['theirs'])
     expect(load).not.toHaveBeenCalled()
+  })
+
+  it('forgets saves older than any walk could still be in flight', async () => {
+    vi.useFakeTimers()
+    try {
+      const deps = fakeDeps()
+      await invalidateSubjects(VIEWER, COLLECTION, deps)
+      expect(subjectsGenerationCount()).toBe(1)
+
+      vi.advanceTimersByTime(61 * 60 * 1000)
+      await invalidateSubjects('did:plc:other', COLLECTION, deps)
+      expect(subjectsGenerationCount()).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

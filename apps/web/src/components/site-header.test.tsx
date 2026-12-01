@@ -80,7 +80,7 @@ describe('site header brand', () => {
   })
 
   it('says it at every width', () => {
-    expect(brandLink(html).replace(/<img[^>]*>/, '')).not.toContain('<')
+    expect(brandLink(html).replace(/<img[^>]*>/g, '')).not.toContain('<')
     expect(brandTag(html)).not.toMatch(/\bhidden\b/)
   })
 

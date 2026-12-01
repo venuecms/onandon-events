@@ -135,8 +135,9 @@ const IDENTIFIERS_ONLY = [
 // Case-insensitive: "on+on" is a product name every time.
 const SECOND_SPELLING = /\bon\+on\b/i
 
-// A dot before it, or a dot and a letter after, is the hostname, not the name.
-const WRITTEN_OUT = /(?<![.\w])onandon(?!\w|\.[a-z])/i
+// A dot before it, or a dot and a letter after, is the hostname, not the name;
+// a slash before it is an asset path under public/.
+const WRITTEN_OUT = /(?<![./\w])onandon(?!\w|\.[a-z])/i
 
 // The slug is derived from the name, so a hand-written copy of it is a second
 // spelling that neither guard above would see.

@@ -162,11 +162,18 @@ export function SiteHeader({ user }: { user: SessionUser | null }) {
           className="flex items-center gap-2 font-display text-base font-bold tracking-tight text-foreground"
         >
           <img
-            src="/icon-512.png"
+            src="/onandon-logo-horizontal--black.png"
             alt={COMPANY_NAME}
-            width={24}
+            width={61}
             height={24}
-            className="size-6 shrink-0 dark:invert"
+            className="h-6 w-auto shrink-0 dark:hidden"
+          />
+          <img
+            src="/onandon-logo-horizontal--white.png"
+            alt={COMPANY_NAME}
+            width={61}
+            height={24}
+            className="hidden h-6 w-auto shrink-0 dark:block"
           />
           {BRAND_NAME_WITHOUT_COMPANY}
         </Link>

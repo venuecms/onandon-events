@@ -20,7 +20,7 @@ import {
 } from '#/lib/auth/display'
 import { logout } from '#/lib/auth/api'
 import { resetSessionQuery } from '#/lib/auth/session-query'
-import { BRAND_NAME } from '#/lib/brand'
+import { BRAND_NAME_WITHOUT_COMPANY, COMPANY_NAME } from '#/lib/brand'
 import { clearFeedView } from '#/lib/curation/feed-view'
 import { HEADER_NAV, tabSearch } from '#/lib/nav/items'
 import { useTranslate } from '#/lib/i18n/context'
@@ -163,12 +163,12 @@ export function SiteHeader({ user }: { user: SessionUser | null }) {
         >
           <img
             src="/icon-512.png"
-            alt=""
+            alt={COMPANY_NAME}
             width={24}
             height={24}
             className="size-6 shrink-0 dark:invert"
           />
-          {BRAND_NAME}
+          {BRAND_NAME_WITHOUT_COMPANY}
         </Link>
         <nav className="hidden min-w-0 items-center gap-6 text-sm lg:flex">
           {HEADER_NAV.map((item) => (

@@ -5,7 +5,9 @@ import { describe, expect, it } from 'vitest'
 import {
   BRAND_DESCRIPTION,
   BRAND_NAME,
+  BRAND_NAME_WITHOUT_COMPANY,
   BRAND_SLUG,
+  COMPANY_NAME,
   LAUNCHER_LABEL_BUDGET,
 } from '#/lib/brand'
 import { en } from '#/lib/i18n/messages'
@@ -258,8 +260,13 @@ describe('product name', () => {
   })
 
   it('is the umbrella company, in the spelling the site shows', () => {
-    expect(BRAND_NAME).toBe('on+on+events')
+    expect(BRAND_NAME).toBe('on+on events')
     expect(BRAND_NAME).toBe(BRAND_NAME.toLowerCase())
+  })
+
+  it('leads with the company, which is what lets the header drop it', () => {
+    expect(BRAND_NAME.startsWith(COMPANY_NAME)).toBe(true)
+    expect(BRAND_NAME_WITHOUT_COMPANY).toBe('events')
   })
 
   it('fits under a home screen icon whole, which is why there is no short form', () => {

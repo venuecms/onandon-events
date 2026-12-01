@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
-import { BRAND_NAME } from '#/lib/brand'
+import { BRAND_NAME_WITHOUT_COMPANY, COMPANY_NAME } from '#/lib/brand'
 import type { SessionUser } from '@onandon/events-contracts'
 import type { ComponentProps, ReactNode } from 'react'
 
@@ -69,8 +69,14 @@ function text(html: string): string {
 describe('site header brand', () => {
   const html = renderToStaticMarkup(<SiteHeader user={null} />)
 
-  it('titles the app with the shared product name', () => {
-    expect(text(brandLink(html))).toBe(BRAND_NAME)
+  it('writes the part of the shared name the logo does not carry', () => {
+    expect(text(brandLink(html))).toBe(BRAND_NAME_WITHOUT_COMPANY)
+    expect(text(brandLink(html))).not.toContain(COMPANY_NAME)
+  })
+
+  it('leaves the company to the logo, which still names it to a reader', () => {
+    const alt = brandLink(html).match(/<img[^>]*\balt="([^"]*)"/)?.[1]
+    expect(alt).toBe(COMPANY_NAME)
   })
 
   it('says it at every width', () => {

@@ -55,14 +55,49 @@ describe('handleMediaProxy', () => {
     expect(res.headers.get('set-cookie')).toBeNull()
   })
 
-  it('caches longer than upstream asks, since the ids are per-upload', async () => {
+  it('caches a per-upload id for a year and immutably, in both caches', async () => {
     const res = await handleMediaProxy(
       request(),
       vi.fn().mockResolvedValue(imageResponse()),
     )
-    const cache = res.headers.get('cache-control') ?? ''
-    expect(cache).toContain('public')
-    expect(cache).toContain('s-maxage=86400')
+    expect(res.headers.get('cache-control')).toBe(
+      'public, max-age=31536000, immutable',
+    )
+    expect(res.headers.get('cdn-cache-control')).toBe(
+      'public, max-age=31536000, immutable',
+    )
+  })
+
+  // Neither cache here can be purged, so a republishable name keeps a window.
+  it('leaves a path upstream can republish on the shorter policy', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(imageResponse())
+    for (const path of [
+      '/api/v2/media/sites/x/media/poster.png',
+      '/api/v2/media/cdn/s1/a.jpg',
+      '/api/v2/media/cdn/s1/logo',
+      '/api/v2/media/cdn/s1/summerposterfinal',
+      '/api/v2/media/cdn/s1/coverposterfinalversion',
+      '/api/v2/media/cdn/site/a/b',
+      '/api/v2/media/cdn/site/cmw0itdj40001l307ks4vb7p8/thumb.jpg',
+      '/api/v2/media/cdn/abc',
+      '/api/v2/media/cdnx/site/cmw0itdj40001l307ks4vb7p8',
+    ]) {
+      const res = await handleMediaProxy(request(path), fetchImpl)
+      expect(res.headers.get('cache-control')).toBe('public, max-age=3600')
+      expect(res.headers.get('cdn-cache-control')).toBe(
+        'public, s-maxage=86400, stale-while-revalidate=604800',
+      )
+    }
+  })
+
+  it('judges the path it fetched, so one object gets one policy', async () => {
+    const res = await handleMediaProxy(
+      request('/api/v2/media/%63dn/inkonst-u2g/cmw0itdj40001l307ks4vb7p8'),
+      vi.fn().mockResolvedValue(imageResponse()),
+    )
+    expect(res.headers.get('cache-control')).toBe(
+      'public, max-age=31536000, immutable',
+    )
   })
 
   it('forwards revalidation headers and nothing else', async () => {
@@ -117,7 +152,9 @@ describe('handleMediaProxy', () => {
     )
     expect(res.status).toBe(304)
     expect(res.headers.get('etag')).toBe('"abc"')
-    expect(res.headers.get('cache-control')).toContain('s-maxage=86400')
+    expect(res.headers.get('cache-control')).toBe(
+      'public, max-age=31536000, immutable',
+    )
     expect(await res.text()).toBe('')
   })
 
@@ -278,7 +315,7 @@ describe('handleMediaProxy', () => {
     expect(await res.text()).not.toContain('secret')
   })
 
-  it('passes a missing image through as missing', async () => {
+  it('passes a missing image through as missing, briefly cached', async () => {
     const res = await handleMediaProxy(
       request(),
       vi.fn().mockResolvedValue(
@@ -289,6 +326,9 @@ describe('handleMediaProxy', () => {
       ),
     )
     expect(res.status).toBe(404)
+    // An image that shows up later must not be a year of 404s.
+    expect(res.headers.get('cache-control')).toBe('public, max-age=60')
+    expect(res.headers.get('cdn-cache-control')).toBe('public, max-age=300')
   })
 
   it('reports an upstream failure as a bad gateway, uncached', async () => {

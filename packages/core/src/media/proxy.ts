@@ -1,4 +1,8 @@
-import { mediaUpstreamHref } from './url.ts'
+import {
+  MEDIA_PROXY_PREFIX,
+  MEDIA_UPSTREAM_ORIGIN,
+  mediaUpstreamHref,
+} from './url.ts'
 
 // Re-serves venuecms images from this origin so the browser applies no
 // cross-origin policy to them.
@@ -34,13 +38,42 @@ function servedImageType(response: Response): string | undefined {
   return type && SERVED_IMAGE_TYPES.has(type) ? type : undefined
 }
 
-// A media URL names one immutable upload, so the CDN keeps it long; max-age
-// stays short so a replaced image is picked up.
-const MEDIA_CACHE_CONTROL =
-  'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800'
+// `cdn/<site>/<cuid>` names one upload, so those bytes can never change and
+// both caches may keep them for good. Every other shape upstream publishes is
+// a filename it can republish, and this app can purge neither cache, so those
+// stay on the shorter policy this route has always used.
+const PER_UPLOAD_SEGMENTS = 3
+// A cuid, not merely an id-ish word: an extension-less filename would read as
+// one, and misreading a name as an upload is the unrecoverable direction.
+const UPLOAD_ID = /^c[a-z0-9]{24}$/
+
+const IMMUTABLE_HEADERS = {
+  'cache-control': 'public, max-age=31536000, immutable',
+  'cdn-cache-control': 'public, max-age=31536000, immutable',
+}
+
+const REPLACEABLE_HEADERS = {
+  'cache-control': 'public, max-age=3600',
+  'cdn-cache-control': 'public, s-maxage=86400, stale-while-revalidate=604800',
+}
+
+/** Judged on the canonical upstream href, so two spellings of one object cannot get two policies. */
+function cacheHeaders(upstreamHref: string): Record<string, string> {
+  const segments = upstreamHref
+    .slice(MEDIA_UPSTREAM_ORIGIN.length + MEDIA_PROXY_PREFIX.length)
+    .split('/')
+  const perUpload =
+    segments.length === PER_UPLOAD_SEGMENTS &&
+    segments[0] === 'cdn' &&
+    UPLOAD_ID.test(segments[2])
+  return perUpload ? IMMUTABLE_HEADERS : REPLACEABLE_HEADERS
+}
 
 // Cached briefly so one broken record cannot flood upstream.
-const MISSING_CACHE_CONTROL = 'public, max-age=60, s-maxage=300'
+const MISSING_CACHE_HEADERS = {
+  'cache-control': 'public, max-age=60',
+  'cdn-cache-control': 'public, max-age=300',
+}
 
 function errorResponse(status: number, error: string): Response {
   return Response.json(
@@ -99,11 +132,11 @@ export async function handleMediaProxy(
     discard(response)
     return Response.json(
       { error: 'not found' },
-      { status: 404, headers: { 'cache-control': MISSING_CACHE_CONTROL } },
+      { status: 404, headers: MISSING_CACHE_HEADERS },
     )
   }
 
-  const out = new Headers({ 'cache-control': MEDIA_CACHE_CONTROL })
+  const out = new Headers(cacheHeaders(upstream))
 
   if (response.status === 304) {
     discard(response)

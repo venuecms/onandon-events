@@ -1,5 +1,7 @@
+import { handleMediaProxy } from '@onandon/events-core/media/proxy'
 import { describe, expect, it, vi } from 'vitest'
 import { createApp } from '../app.ts'
+import { REQUEST_ID_HEADER } from '../middleware/request-id.ts'
 
 // The proxy's behaviour is tested in core; this covers the wiring.
 
@@ -64,6 +66,27 @@ describe('/api/v2/media/*', () => {
       'public, max-age=31536000, immutable',
     )
     expect(await response.text()).toBe('bytes')
+  })
+
+  // The real proxy, since its own cache policy is what has to reach the middleware.
+  it('keeps the per-request id off an answer the edge holds for a year', async () => {
+    const upstream = vi.fn().mockResolvedValue(
+      new Response('bytes', {
+        status: 200,
+        headers: { 'content-type': 'image/jpeg' },
+      }),
+    )
+    const media: typeof handleMediaProxy = (request) =>
+      handleMediaProxy(request, upstream)
+
+    const response = await createApp({ media }).request(
+      '/api/v2/media/cdn/site/cmw0itdj40001l307ks4vb7p8',
+    )
+
+    expect(response.headers.get('cdn-cache-control')).toContain(
+      'max-age=31536000',
+    )
+    expect(response.headers.get(REQUEST_ID_HEADER)).toBeNull()
   })
 
   it('passes an upstream failure through as it came', async () => {

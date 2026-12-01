@@ -68,28 +68,34 @@ describe('handleMediaProxy', () => {
     )
   })
 
-  it('will not pin a filename in a browser, which upstream can republish', async () => {
-    const res = await handleMediaProxy(
-      request('/api/v2/media/sites/x/media/poster.png'),
-      vi.fn().mockResolvedValue(imageResponse()),
-    )
-    expect(res.headers.get('cache-control')).toBe('public, max-age=86400')
-    // The edge still spares the bucket a year of requests, and can be purged.
-    expect(res.headers.get('cdn-cache-control')).toBe(
-      'public, max-age=31536000, immutable',
-    )
-  })
-
-  it('reads the per-upload shape from the path, not from a prefix match', async () => {
+  // Neither cache here can be purged, so a republishable name keeps a window.
+  it('leaves a path upstream can republish on the shorter policy', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(imageResponse())
     for (const path of [
+      '/api/v2/media/sites/x/media/poster.png',
+      '/api/v2/media/cdn/s1/a.jpg',
+      '/api/v2/media/cdn/s1/logo',
       '/api/v2/media/cdn/site/a/b',
+      '/api/v2/media/cdn/site/cmw0itdj40001l307ks4vb7p8/thumb.jpg',
       '/api/v2/media/cdn/abc',
-      '/api/v2/media/cdnx/site/abc',
+      '/api/v2/media/cdnx/site/cmw0itdj40001l307ks4vb7p8',
     ]) {
       const res = await handleMediaProxy(request(path), fetchImpl)
-      expect(res.headers.get('cache-control')).toBe('public, max-age=86400')
+      expect(res.headers.get('cache-control')).toBe('public, max-age=3600')
+      expect(res.headers.get('cdn-cache-control')).toBe(
+        'public, s-maxage=86400, stale-while-revalidate=604800',
+      )
     }
+  })
+
+  it('judges the path it fetched, so one object gets one policy', async () => {
+    const res = await handleMediaProxy(
+      request('/api/v2/media/%63dn/inkonst-u2g/cmw0itdj40001l307ks4vb7p8'),
+      vi.fn().mockResolvedValue(imageResponse()),
+    )
+    expect(res.headers.get('cache-control')).toBe(
+      'public, max-age=31536000, immutable',
+    )
   })
 
   it('forwards revalidation headers and nothing else', async () => {

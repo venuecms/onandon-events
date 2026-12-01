@@ -1,4 +1,8 @@
-import { MEDIA_PROXY_PREFIX, mediaUpstreamHref } from './url.ts'
+import {
+  MEDIA_PROXY_PREFIX,
+  MEDIA_UPSTREAM_ORIGIN,
+  mediaUpstreamHref,
+} from './url.ts'
 
 // Re-serves venuecms images from this origin so the browser applies no
 // cross-origin policy to them.
@@ -34,28 +38,33 @@ function servedImageType(response: Response): string | undefined {
   return type && SERVED_IMAGE_TYPES.has(type) ? type : undefined
 }
 
-// A year, so the bucket answers for an image about once. On
-// `cdn-cache-control` it also keeps the per-request id off a response the CDN
-// then hands out for that year.
-const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable'
-
-// `cdn/<site>/<id>` names one upload, so those bytes can never change. The
-// other shape upstream publishes, `sites/<site>/media/<name>`, is a filename
-// it can republish, and a browser cache has no purge path — so only the edge
-// holds that one for a year.
+// `cdn/<site>/<cuid>` names one upload, so those bytes can never change and
+// both caches may keep them for good. Every other shape upstream publishes is
+// a filename it can republish, and this app can purge neither cache, so those
+// keep a day's edge life as the only recovery window there is.
 const PER_UPLOAD_SEGMENTS = 3
-const REPLACEABLE_CACHE_CONTROL = 'public, max-age=86400'
+const UPLOAD_ID = /^[a-z0-9]{16,}$/
 
-function cacheHeaders(pathname: string): Record<string, string> {
-  const segments = pathname.slice(MEDIA_PROXY_PREFIX.length).split('/')
+const IMMUTABLE_HEADERS = {
+  'cache-control': 'public, max-age=31536000, immutable',
+  'cdn-cache-control': 'public, max-age=31536000, immutable',
+}
+
+const REPLACEABLE_HEADERS = {
+  'cache-control': 'public, max-age=3600',
+  'cdn-cache-control': 'public, s-maxage=86400, stale-while-revalidate=604800',
+}
+
+/** Judged on the canonical upstream href, so two spellings of one object cannot get two policies. */
+function cacheHeaders(upstreamHref: string): Record<string, string> {
+  const segments = upstreamHref
+    .slice(MEDIA_UPSTREAM_ORIGIN.length + MEDIA_PROXY_PREFIX.length)
+    .split('/')
   const perUpload =
-    segments.length === PER_UPLOAD_SEGMENTS && segments[0] === 'cdn'
-  return {
-    'cache-control': perUpload
-      ? IMMUTABLE_CACHE_CONTROL
-      : REPLACEABLE_CACHE_CONTROL,
-    'cdn-cache-control': IMMUTABLE_CACHE_CONTROL,
-  }
+    segments.length === PER_UPLOAD_SEGMENTS &&
+    segments[0] === 'cdn' &&
+    UPLOAD_ID.test(segments[2])
+  return perUpload ? IMMUTABLE_HEADERS : REPLACEABLE_HEADERS
 }
 
 // Cached briefly so one broken record cannot flood upstream.
@@ -125,7 +134,7 @@ export async function handleMediaProxy(
     )
   }
 
-  const out = new Headers(cacheHeaders(url.pathname))
+  const out = new Headers(cacheHeaders(upstream))
 
   if (response.status === 304) {
     discard(response)

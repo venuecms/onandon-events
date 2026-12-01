@@ -55,14 +55,17 @@ describe('handleMediaProxy', () => {
     expect(res.headers.get('set-cookie')).toBeNull()
   })
 
-  it('caches longer than upstream asks, since the ids are per-upload', async () => {
+  it('caches for a year and immutably, since the ids are per-upload', async () => {
     const res = await handleMediaProxy(
       request(),
       vi.fn().mockResolvedValue(imageResponse()),
     )
-    const cache = res.headers.get('cache-control') ?? ''
-    expect(cache).toContain('public')
-    expect(cache).toContain('s-maxage=86400')
+    expect(res.headers.get('cache-control')).toBe(
+      'public, max-age=31536000, immutable',
+    )
+    expect(res.headers.get('cdn-cache-control')).toBe(
+      'public, max-age=31536000, immutable',
+    )
   })
 
   it('forwards revalidation headers and nothing else', async () => {
@@ -117,7 +120,9 @@ describe('handleMediaProxy', () => {
     )
     expect(res.status).toBe(304)
     expect(res.headers.get('etag')).toBe('"abc"')
-    expect(res.headers.get('cache-control')).toContain('s-maxage=86400')
+    expect(res.headers.get('cache-control')).toBe(
+      'public, max-age=31536000, immutable',
+    )
     expect(await res.text()).toBe('')
   })
 
@@ -278,7 +283,7 @@ describe('handleMediaProxy', () => {
     expect(await res.text()).not.toContain('secret')
   })
 
-  it('passes a missing image through as missing', async () => {
+  it('passes a missing image through as missing, briefly cached', async () => {
     const res = await handleMediaProxy(
       request(),
       vi.fn().mockResolvedValue(
@@ -289,6 +294,10 @@ describe('handleMediaProxy', () => {
       ),
     )
     expect(res.status).toBe(404)
+    // An image that shows up later must not be a year of 404s.
+    expect(res.headers.get('cache-control')).toBe(
+      'public, max-age=60, s-maxage=300',
+    )
   })
 
   it('reports an upstream failure as a bad gateway, uncached', async () => {

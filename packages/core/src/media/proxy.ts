@@ -34,10 +34,15 @@ function servedImageType(response: Response): string | undefined {
   return type && SERVED_IMAGE_TYPES.has(type) ? type : undefined
 }
 
-// A media URL names one immutable upload, so the CDN keeps it long; max-age
-// stays short so a replaced image is picked up.
-const MEDIA_CACHE_CONTROL =
-  'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800'
+// A media id is minted per upload, so a replaced image arrives under a new
+// path and there is nothing to revalidate for. The CDN policy is spelled out
+// separately so the per-request id stays off a response held for a year.
+const MEDIA_CACHE_CONTROL = 'public, max-age=31536000, immutable'
+
+const MEDIA_CACHE_HEADERS = {
+  'cache-control': MEDIA_CACHE_CONTROL,
+  'cdn-cache-control': MEDIA_CACHE_CONTROL,
+}
 
 // Cached briefly so one broken record cannot flood upstream.
 const MISSING_CACHE_CONTROL = 'public, max-age=60, s-maxage=300'
@@ -103,7 +108,7 @@ export async function handleMediaProxy(
     )
   }
 
-  const out = new Headers({ 'cache-control': MEDIA_CACHE_CONTROL })
+  const out = new Headers(MEDIA_CACHE_HEADERS)
 
   if (response.status === 304) {
     discard(response)

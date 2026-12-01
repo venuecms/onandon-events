@@ -41,9 +41,11 @@ function servedImageType(response: Response): string | undefined {
 // `cdn/<site>/<cuid>` names one upload, so those bytes can never change and
 // both caches may keep them for good. Every other shape upstream publishes is
 // a filename it can republish, and this app can purge neither cache, so those
-// keep a day's edge life as the only recovery window there is.
+// stay on the shorter policy this route has always used.
 const PER_UPLOAD_SEGMENTS = 3
-const UPLOAD_ID = /^[a-z0-9]{16,}$/
+// A cuid, not merely an id-ish word: an extension-less filename would read as
+// one, and misreading a name as an upload is the unrecoverable direction.
+const UPLOAD_ID = /^c[a-z0-9]{24}$/
 
 const IMMUTABLE_HEADERS = {
   'cache-control': 'public, max-age=31536000, immutable',

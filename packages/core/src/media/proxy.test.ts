@@ -75,6 +75,8 @@ describe('handleMediaProxy', () => {
       '/api/v2/media/sites/x/media/poster.png',
       '/api/v2/media/cdn/s1/a.jpg',
       '/api/v2/media/cdn/s1/logo',
+      '/api/v2/media/cdn/s1/summerposterfinal',
+      '/api/v2/media/cdn/s1/coverposterfinalversion',
       '/api/v2/media/cdn/site/a/b',
       '/api/v2/media/cdn/site/cmw0itdj40001l307ks4vb7p8/thumb.jpg',
       '/api/v2/media/cdn/abc',

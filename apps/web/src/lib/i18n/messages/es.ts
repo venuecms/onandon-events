@@ -286,6 +286,11 @@ export const es = {
     'No se pudo publicar el evento. Inténtalo de nuevo, o vuelve a iniciar sesión si sigue fallando.',
   'compose.publish': 'Publicar',
   'compose.publishing': 'Publicando…',
+  'compose.aboutBefore':
+    '{brand} es una rama de {company}, donde construimos infraestructura para organizaciones artísticas y artistas. Este listado de eventos es un servicio gratuito, pero con',
+  'compose.aboutLink': 'la aplicación {company}',
+  'compose.aboutAfter':
+    'todos tus eventos se publican aquí automáticamente, junto con tu archivo, tu sitio web y tu calendario interno',
 
   'eventMenu.label': 'Opciones de {name}',
   'eventMenu.delete': 'Eliminar evento',

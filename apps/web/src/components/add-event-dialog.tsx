@@ -10,7 +10,7 @@ import {
 } from '#/components/ui/dialog'
 import { Input } from '#/components/ui/input'
 import { Textarea } from '#/components/ui/textarea'
-import { BRAND_NAME } from '#/lib/brand'
+import { BRAND_NAME, COMPANY_NAME, COMPANY_URL } from '#/lib/brand'
 import {
   addTag,
   composeInput,
@@ -458,6 +458,22 @@ export function AddEventDialog({
             </Button>
           </div>
         </form>
+        <p className="text-xs text-muted-foreground">
+          {/* Split at the link: clause order around it differs by language. */}
+          {t('compose.aboutBefore', {
+            brand: BRAND_NAME,
+            company: COMPANY_NAME,
+          })}{' '}
+          <a
+            href={COMPANY_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="underline underline-offset-4"
+          >
+            {t('compose.aboutLink', { company: COMPANY_NAME })}
+          </a>{' '}
+          {t('compose.aboutAfter')}.
+        </p>
       </DialogContent>
     </Dialog>
   )

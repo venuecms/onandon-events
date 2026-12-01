@@ -289,6 +289,11 @@ export const sk = {
     'Podujatie sa nepodarilo zverejniť. Skús to znova, alebo sa znova prihlás, ak to stále zlyháva.',
   'compose.publish': 'Zverejniť',
   'compose.publishing': 'Zverejňuje sa…',
+  'compose.aboutBefore':
+    '{brand} je odnožou {company}, kde staviame infraštruktúru pre umelecké organizácie a umelcov. Tento zoznam podujatí je bezplatná služba, ale s',
+  'compose.aboutLink': 'aplikáciou {company}',
+  'compose.aboutAfter':
+    'sa všetky tvoje podujatia publikujú sem automaticky, spolu s tvojím archívom, webom a interným kalendárom',
 
   'eventMenu.label': 'Možnosti pre {name}',
   'eventMenu.delete': 'Odstrániť podujatie',

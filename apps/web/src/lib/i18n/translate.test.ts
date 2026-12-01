@@ -43,6 +43,7 @@ describe('translate', () => {
   it('formats every key in every locale with nothing left unfilled', () => {
     const params = {
       brand: 'Acme',
+      company: 'Acme',
       count: 2,
       city: 'Malmö',
       place: 'Malmö',

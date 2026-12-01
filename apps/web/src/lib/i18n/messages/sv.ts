@@ -273,6 +273,11 @@ export const sv = {
     'Evenemanget kunde inte publiceras. Försök igen, eller logga in på nytt om det fortsätter misslyckas.',
   'compose.publish': 'Publicera',
   'compose.publishing': 'Publicerar…',
+  'compose.aboutBefore':
+    '{brand} är en avknoppning av {company}, där vi bygger infrastruktur för konstorganisationer och konstnärer. Den här evenemangslistan är en gratistjänst, men med',
+  'compose.aboutLink': '{company}-appen',
+  'compose.aboutAfter':
+    'publiceras alla dina evenemang här automatiskt, tillsammans med ditt arkiv, din webbplats och din interna kalender',
 
   'eventMenu.label': 'Alternativ för {name}',
   'eventMenu.delete': 'Ta bort evenemang',

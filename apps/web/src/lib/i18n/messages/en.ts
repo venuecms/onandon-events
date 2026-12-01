@@ -298,6 +298,11 @@ export const en = {
     'The event could not be published. Try again, or sign in again if it keeps failing.',
   'compose.publish': 'Publish',
   'compose.publishing': 'Publishing…',
+  'compose.aboutBefore':
+    '{brand} is an offshoot of {company}, where we build infrastructure for arts organizations and artists. This events listing is a free service, but with',
+  'compose.aboutLink': 'the {company} app',
+  'compose.aboutAfter':
+    'all of your events are auto-published here, along with your archive, website, and internal calendar',
 
   // event menu
   'eventMenu.label': 'Options for {name}',

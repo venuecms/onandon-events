@@ -1,6 +1,11 @@
-import { BRAND_NAME, BRAND_SLUG } from '@onandon/events-core/brand'
+import {
+  BRAND_NAME,
+  BRAND_SLUG,
+  COMPANY_NAME,
+  COMPANY_URL,
+} from '@onandon/events-core/brand'
 
-export { BRAND_NAME, BRAND_SLUG }
+export { BRAND_NAME, BRAND_SLUG, COMPANY_NAME, COMPANY_URL }
 
 export const BRAND_DESCRIPTION =
   'Discover, search, and follow events published on the AT Protocol.'

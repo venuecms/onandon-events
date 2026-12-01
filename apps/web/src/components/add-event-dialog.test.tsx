@@ -12,8 +12,10 @@ import {
 } from 'vitest'
 import { AddEventControl, AddEventDialog } from './add-event-dialog'
 import { ComposeProvider } from './compose-provider'
+import { BRAND_NAME, COMPANY_NAME, COMPANY_URL } from '#/lib/brand'
 import { createEvent, lookupPlaces } from '#/lib/events/api'
 import { readCover } from '#/lib/events/cover'
+import { LocaleProvider } from '#/lib/i18n/context'
 import type { CoverResult } from '#/lib/events/cover'
 import type { GeocodedPlace } from '@onandon/events-contracts'
 import type { ReactElement } from 'react'
@@ -584,6 +586,34 @@ describe('the end time', () => {
       startsAt: new Date(2026, 11, 1, 20, 0).toISOString(),
       endsAt: new Date(2026, 11, 2, 2, 0).toISOString(),
     })
+  })
+})
+
+describe('the about note', () => {
+  it('assembles the whole sentence around the on+on app link', () => {
+    openDialog()
+    const link = document.querySelector<HTMLAnchorElement>(
+      `a[href="${COMPANY_URL}"]`,
+    )
+    expect(link?.textContent).toBe(`the ${COMPANY_NAME} app`)
+    expect(link?.closest('p')?.textContent).toBe(
+      `${BRAND_NAME} is an offshoot of ${COMPANY_NAME}, where we build infrastructure for arts organizations and artists. This events listing is a free service, but with the ${COMPANY_NAME} app all of your events are auto-published here, along with your archive, website, and internal calendar.`,
+    )
+  })
+
+  it('reads translated, not re-glued from English, in Swedish', () => {
+    render(
+      <LocaleProvider locale="sv">
+        <AddEventDialog open onOpenChange={vi.fn()} />
+      </LocaleProvider>,
+    )
+    const link = document.querySelector<HTMLAnchorElement>(
+      `a[href="${COMPANY_URL}"]`,
+    )
+    expect(link?.textContent).toBe(`${COMPANY_NAME}-appen`)
+    expect(link?.closest('p')?.textContent).toBe(
+      `${BRAND_NAME} är en avknoppning av ${COMPANY_NAME}, där vi bygger infrastruktur för konstorganisationer och konstnärer. Den här evenemangslistan är en gratistjänst, men med ${COMPANY_NAME}-appen publiceras alla dina evenemang här automatiskt, tillsammans med ditt arkiv, din webbplats och din interna kalender.`,
+    )
   })
 })
 

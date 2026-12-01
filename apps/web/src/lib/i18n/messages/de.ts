@@ -292,6 +292,11 @@ export const de = {
     'Die Veranstaltung konnte nicht veröffentlicht werden. Versuch es noch einmal, oder melde dich erneut an, wenn es weiterhin fehlschlägt.',
   'compose.publish': 'Veröffentlichen',
   'compose.publishing': 'Wird veröffentlicht…',
+  'compose.aboutBefore':
+    '{brand} ist ein Ableger von {company}, wo wir Infrastruktur für Kunstorganisationen und Künstler bauen. Diese Veranstaltungsliste ist ein kostenloser Dienst, aber mit',
+  'compose.aboutLink': 'der {company}-App',
+  'compose.aboutAfter':
+    'werden alle deine Veranstaltungen automatisch hier veröffentlicht, zusammen mit deinem Archiv, deiner Website und deinem internen Kalender',
 
   'eventMenu.label': 'Optionen für {name}',
   'eventMenu.delete': 'Veranstaltung löschen',

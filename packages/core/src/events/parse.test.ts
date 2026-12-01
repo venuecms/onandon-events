@@ -537,6 +537,77 @@ describe('toImage', () => {
     expect(toImage([])).toBeUndefined()
     expect(toImage([{ image: {} }])).toBeUndefined()
   })
+
+  const mediaEntry = (role: string | undefined, link: string) => ({
+    ...(role === undefined ? {} : { role }),
+    content: {
+      $type: 'blob',
+      ref: { $link: link },
+      mimeType: 'image/jpeg',
+      size: 1,
+    },
+  })
+
+  it('prefers a full-size role over a thumbnail listed first', () => {
+    expect(
+      toImage([
+        mediaEntry('thumbnail', 'bafythumb'),
+        mediaEntry('header', 'bafyheader'),
+      ])?.cid,
+    ).toBe('bafyheader')
+    expect(
+      toImage([
+        mediaEntry('thumbnail', 'bafythumb'),
+        mediaEntry('flyer', 'bafyflyer'),
+      ])?.cid,
+    ).toBe('bafyflyer')
+  })
+
+  it('prefers a role-less entry over a thumbnail, and keeps order on ties', () => {
+    expect(
+      toImage([
+        mediaEntry('thumbnail', 'bafythumb'),
+        mediaEntry(undefined, 'bafyplain'),
+      ])?.cid,
+    ).toBe('bafyplain')
+    expect(
+      toImage([
+        mediaEntry('header', 'bafyheader'),
+        mediaEntry('flyer', 'bafyflyer'),
+      ])?.cid,
+    ).toBe('bafyheader')
+    // An unknown role ranks like a role-less entry, not below the thumbnail.
+    expect(
+      toImage([
+        mediaEntry('thumbnail', 'bafythumb'),
+        mediaEntry('banner', 'bafybanner'),
+      ])?.cid,
+    ).toBe('bafybanner')
+  })
+
+  it('falls back to a thumbnail when it is the only usable entry', () => {
+    expect(toImage([mediaEntry('thumbnail', 'bafythumb')])?.cid).toBe(
+      'bafythumb',
+    )
+    expect(
+      toImage([
+        { role: 'header', alt: 'no blob' },
+        mediaEntry('thumbnail', 'bafythumb'),
+      ])?.cid,
+    ).toBe('bafythumb')
+  })
+
+  it('reads the legacy blob JSON shape (cid field, no ref)', () => {
+    expect(
+      toImage([{ content: { cid: 'bafylegacy', mimeType: 'image/png' } }]),
+    ).toEqual({ cid: 'bafylegacy', mimeType: 'image/png' })
+    // strongRef ({ uri, cid }) still is not a blob.
+    expect(
+      toImage([
+        { content: { uri: 'at://did:plc:x/app.foo/1', cid: 'bafyrec' } },
+      ]),
+    ).toBeUndefined()
+  })
 })
 
 describe('toDescriptionFacets', () => {

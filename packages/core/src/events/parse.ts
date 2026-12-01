@@ -384,7 +384,8 @@ export function normalizeStoredEvent(event: VenueEvent): VenueEvent {
   return event
 }
 
-// Requiring `ref` keeps strongRefs ({ uri, cid }) from being read as blobs.
+// Requiring `ref` keeps strongRefs ({ uri, cid }) from being read as blobs;
+// on the legacy branch the `uri === undefined` guard does that job.
 function blobCid(value: unknown): string | undefined {
   if (!value || typeof value !== 'object') return undefined
   const r = value as Record<string, unknown>
@@ -393,6 +394,8 @@ function blobCid(value: unknown): string | undefined {
     if (link) return link
   }
   if (typeof r.ref === 'string') return cleanStr(r.ref)
+  // Legacy blob JSON carries the cid at the top level, with no ref.
+  if (typeof r.cid === 'string' && r.uri === undefined) return cleanStr(r.cid)
   return undefined
 }
 
@@ -402,10 +405,24 @@ function toDimension(value: unknown): number | undefined {
     : undefined
 }
 
+// Cover preference among media[] entries: a full-size role (flyer, header)
+// beats a role-less or unknown entry, which beats an explicit thumbnail;
+// ties keep array order. The role vocabulary {thumbnail, flyer, header} is
+// the published calendar.event schema's, but ranking stays permissive:
+// unknown roles are never dropped, only ordered.
+const FULL_SIZE_ROLES = new Set(['flyer', 'header'])
+
+function roleRank(role: string | undefined): number {
+  if (!role) return 1
+  if (FULL_SIZE_ROLES.has(role)) return 0
+  return role === 'thumbnail' ? 2 : 1
+}
+
 // Two extensions coexist on the firehose: the blob under `image` with `aspectRatio`,
-// or under `content` with `aspect_ratio`.
+// or under `content` with `aspect_ratio` and a `role` (see roleRank above).
 export function toImage(value: unknown): EventImage | undefined {
   if (!Array.isArray(value)) return undefined
+  let best: { rank: number; image: EventImage } | undefined
   for (const raw of value) {
     if (!raw || typeof raw !== 'object') continue
     const r = raw as Record<string, unknown>
@@ -430,9 +447,11 @@ export function toImage(value: unknown): EventImage | undefined {
         image.height = height
       }
     }
-    return image
+    const rank = roleRank(cleanStr(r.role)?.toLowerCase())
+    if (!best || rank < best.rank) best = { rank, image }
+    if (best.rank === 0) break
   }
-  return undefined
+  return best?.image
 }
 
 // No collection: a sidecar can't know its target's, and (did, rkey) is unique per repo.

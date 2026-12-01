@@ -13,8 +13,9 @@ export type DbClient = {
 }
 
 // Bump to force a full re-walk of every repo: a rev-skip is only sound when the walk that
-// stamped the rev wrote into the store now serving reads.
-export const STORE_GENERATION = 4
+// stamped the rev wrote into the store now serving reads — or, as with the gen-5 cover
+// re-parse, when the mapper changed under records that did not.
+export const STORE_GENERATION = 5
 
 // The SQL twin of orderScore/eventTimeMs. Deliberately not indexed: the trim leaves nearly
 // every row inside the horizon, so the planner would never use it.

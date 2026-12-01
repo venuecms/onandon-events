@@ -14,7 +14,7 @@ export interface AppIcon {
 export const APP_ICONS: ReadonlyArray<AppIcon> = [
   { src: '/icon-192.png', size: 192, purpose: 'any' },
   { src: '/icon-512.png', size: 512, purpose: 'any' },
-  { src: '/icon-maskable-512.png', size: 512, purpose: 'maskable' },
+  { src: '/icon-512-maskable.png', size: 512, purpose: 'maskable' },
 ]
 
 function requireIcon(purpose: AppIcon['purpose'], size: number): AppIcon {

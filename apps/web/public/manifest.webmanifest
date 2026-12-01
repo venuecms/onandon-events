@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "on+on+events",
-  "short_name": "on+on+events",
+  "name": "on+on events",
+  "short_name": "on+on events",
   "description": "Discover, search, and follow events published on the AT Protocol.",
   "start_url": "/",
   "scope": "/",
@@ -23,7 +23,7 @@
       "purpose": "any"
     },
     {
-      "src": "/icon-maskable-512.png",
+      "src": "/icon-512-maskable.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

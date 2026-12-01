@@ -80,10 +80,12 @@ describe('/api/v2/media/*', () => {
       handleMediaProxy(request, upstream)
 
     const response = await createApp({ media }).request(
-      '/api/v2/media/site/cover.jpg',
+      '/api/v2/media/cdn/site/cmw0itdj40001l307ks4vb7p8',
     )
 
-    expect(response.headers.get('cache-control')).toContain('immutable')
+    expect(response.headers.get('cdn-cache-control')).toContain(
+      'max-age=31536000',
+    )
     expect(response.headers.get(REQUEST_ID_HEADER)).toBeNull()
   })
 

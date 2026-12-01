@@ -1,4 +1,4 @@
-import { mediaUpstreamHref } from './url.ts'
+import { MEDIA_PROXY_PREFIX, mediaUpstreamHref } from './url.ts'
 
 // Re-serves venuecms images from this origin so the browser applies no
 // cross-origin policy to them.
@@ -34,18 +34,35 @@ function servedImageType(response: Response): string | undefined {
   return type && SERVED_IMAGE_TYPES.has(type) ? type : undefined
 }
 
-// A media id is minted per upload, so a replaced image arrives under a new
-// path and there is nothing to revalidate for. The CDN policy is spelled out
-// separately so the per-request id stays off a response held for a year.
-const MEDIA_CACHE_CONTROL = 'public, max-age=31536000, immutable'
+// A year, so the bucket answers for an image about once. On
+// `cdn-cache-control` it also keeps the per-request id off a response the CDN
+// then hands out for that year.
+const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable'
 
-const MEDIA_CACHE_HEADERS = {
-  'cache-control': MEDIA_CACHE_CONTROL,
-  'cdn-cache-control': MEDIA_CACHE_CONTROL,
+// `cdn/<site>/<id>` names one upload, so those bytes can never change. The
+// other shape upstream publishes, `sites/<site>/media/<name>`, is a filename
+// it can republish, and a browser cache has no purge path — so only the edge
+// holds that one for a year.
+const PER_UPLOAD_SEGMENTS = 3
+const REPLACEABLE_CACHE_CONTROL = 'public, max-age=86400'
+
+function cacheHeaders(pathname: string): Record<string, string> {
+  const segments = pathname.slice(MEDIA_PROXY_PREFIX.length).split('/')
+  const perUpload =
+    segments.length === PER_UPLOAD_SEGMENTS && segments[0] === 'cdn'
+  return {
+    'cache-control': perUpload
+      ? IMMUTABLE_CACHE_CONTROL
+      : REPLACEABLE_CACHE_CONTROL,
+    'cdn-cache-control': IMMUTABLE_CACHE_CONTROL,
+  }
 }
 
 // Cached briefly so one broken record cannot flood upstream.
-const MISSING_CACHE_CONTROL = 'public, max-age=60, s-maxage=300'
+const MISSING_CACHE_HEADERS = {
+  'cache-control': 'public, max-age=60',
+  'cdn-cache-control': 'public, max-age=300',
+}
 
 function errorResponse(status: number, error: string): Response {
   return Response.json(
@@ -104,11 +121,11 @@ export async function handleMediaProxy(
     discard(response)
     return Response.json(
       { error: 'not found' },
-      { status: 404, headers: { 'cache-control': MISSING_CACHE_CONTROL } },
+      { status: 404, headers: MISSING_CACHE_HEADERS },
     )
   }
 
-  const out = new Headers(MEDIA_CACHE_HEADERS)
+  const out = new Headers(cacheHeaders(url.pathname))
 
   if (response.status === 304) {
     discard(response)

@@ -60,9 +60,10 @@ export const eventsHandler: RouteHandler<typeof eventsRoute, ApiEnv> = async (
     type: 'feedPage',
     params: admission.params,
     shared: admission.shared,
-    // No rows, no entry: an invented filter value is a key we cannot tell
-    // from one a viewer typed, so what bounds those is that nothing matched.
-    // A popular empty search costs a row-less index scan per read instead.
+    // No rows, no entry: an invented filter value is a key we cannot tell from
+    // one a viewer typed, so what bounds those is that nothing matched. The
+    // cost is that a repeated empty search runs its query and the index-wide
+    // summary again, which a caller walking distinct URLs paid anyway.
     keep: ({ events }) => events.length > 0,
     fetch: async () => {
       await ensureFresh()

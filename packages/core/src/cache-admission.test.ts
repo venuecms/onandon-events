@@ -78,7 +78,7 @@ describe('admitFilters', () => {
         location: 'Berlin',
         mode: 'INPERSON',
         artist: 'Sote',
-        tag: ['Techno', 'drone'],
+        tag: ['Techno'],
         lat: 52.51,
         lng: 13.44,
         radius: 25,
@@ -88,7 +88,7 @@ describe('admitFilters', () => {
       location: 'berlin',
       mode: 'inperson',
       artist: 'sote',
-      tag: ['drone', 'techno'],
+      tag: ['techno'],
       lat: 52.51,
       lng: 13.44,
       radius: 25,
@@ -138,10 +138,9 @@ describe('admitFilters', () => {
     expect(admitFilters({ tag: ['x'.repeat(129)] })).toBeNull()
   })
 
-  it('refuses more tags than a picker selects', () => {
-    const tags = Array.from({ length: 9 }, (_, i) => `tag${i}`)
-    expect(admitFilters({ tag: tags })).toBeNull()
-    expect(admitFilters({ tag: tags.slice(0, 8) })).not.toBeNull()
+  it('refuses a combination of tags, which outnumber the tags themselves', () => {
+    expect(admitFilters({ tag: ['drone'] })).not.toBeNull()
+    expect(admitFilters({ tag: ['drone', 'techno'] })).toBeNull()
   })
 })
 

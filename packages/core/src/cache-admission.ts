@@ -17,13 +17,15 @@ import type { EventFilters } from '@onandon/events-contracts'
 // just from the bounded in-process layer alone.
 //
 // Typed text is the exception, since nothing identifies a search as one we
-// issued: it is folded and length-capped here. What an invented one costs is an
-// entry, not a page — it matches nothing, so there are no rows to hold.
+// issued: it is folded and length-capped here, and what an invented value costs
+// is an entry, not a page — it matches nothing, so `keep` refuses it.
 
 const TEXT_MAX = 128
 
-// Past a handful, a tag selection is one no second viewer makes.
-const CACHEABLE_TAGS_MAX = 8
+// One tag, not a selection of them: tags are matched by overlap, so every
+// combination containing a real one answers with rows, and the combinations
+// outnumber the tags. A second one is answered, just not shared.
+const SHAREABLE_TAGS_MAX = 1
 
 // Every field spelled out, so a filter added to the type fails here rather than
 // keying two different searches the same.
@@ -53,7 +55,7 @@ function admitGeo(f: EventFilters): GeoKey | null {
 }
 
 export function admitFilters(f: EventFilters): FilterKey | null {
-  if ((f.tag?.length ?? 0) > CACHEABLE_TAGS_MAX) return null
+  if ((f.tag?.length ?? 0) > SHAREABLE_TAGS_MAX) return null
   const texts = [f.q, f.location, f.mode, f.artist, ...(f.tag ?? [])]
   if (texts.some((value) => value !== undefined && value.length > TEXT_MAX)) {
     return null

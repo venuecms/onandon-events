@@ -121,9 +121,9 @@ async function writeRemote(key: string, entry: Entry): Promise<void> {
   }
 }
 
-// Reads whatever the key answers and writes only what the admission allows: an
-// entry can only be there if a page we admitted wrote it, so a cursor refused
-// here still reads its own page back for free.
+// Reads a shareable key whatever the admission says of the write: an entry can
+// only be there if a page we admitted wrote it, so a cursor refused over its
+// own admission still reads its page back for free.
 async function readThrough<T>(
   key: string,
   fetch: () => Promise<T>,

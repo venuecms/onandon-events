@@ -1,4 +1,8 @@
-import { EVENT_MODES, gridCoord } from '@onandon/events-contracts/primitives'
+import {
+  EVENT_MODES,
+  gridCoord,
+  usableGridCoords,
+} from '@onandon/events-contracts/primitives'
 import { announceIssued, wasIssued } from './cache.ts'
 import {
   DEFAULT_RADIUS_KM,
@@ -18,8 +22,10 @@ import type { EventFilters } from '@onandon/events-contracts'
 // just from the bounded in-process layer alone.
 //
 // Typed text is the exception, since nothing identifies a search as one we
-// issued: it is folded and length-capped here, and what an invented value costs
-// is an entry, not a page — it matches nothing, so `keep` refuses it.
+// issued: it is folded to the form the reader matches on and length-capped
+// here, and an invented value buys an entry only once it matched something.
+// `q` is prefix-matched, so a short one matches plenty: what bounds a caller
+// walking prefixes is the request rate, which is not this module's to hold.
 
 const TEXT_MAX = 128
 
@@ -55,6 +61,9 @@ const NO_GEO: GeoKey = { lat: undefined, lng: undefined, radius: undefined }
 
 function admitGeo(f: EventFilters): GeoKey | null {
   if (!hasGeoCoords(f)) return NO_GEO
+  // The gate every other geo entry point applies: nowhere on earth is nowhere
+  // a viewer asks about twice.
+  if (!usableGridCoords(f.lat, f.lng)) return null
   if (f.lat !== gridCoord(f.lat) || f.lng !== gridCoord(f.lng)) return null
   const radius = explicitRadiusKm(f)
   if (radius !== undefined && !RADIUS_OPTIONS.includes(radius)) return null

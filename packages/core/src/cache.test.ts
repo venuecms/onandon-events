@@ -176,6 +176,20 @@ describe('cache', () => {
     expect(client.set).not.toHaveBeenCalled()
   })
 
+  it('remembers an answer share rejects without writing it', async () => {
+    const { client } = fakeRedis()
+    redis.client = client
+    const params = uniqueParams()
+    const fetch = vi.fn(() => Promise.resolve({ events: [] as string[] }))
+    const share = ({ events }: { events: string[] }) => events.length > 0
+
+    await cache({ type: 'feedPage', params, fetch, share })
+    await cache({ type: 'feedPage', params, fetch, share })
+
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(client.set).not.toHaveBeenCalled()
+  })
+
   it('keeps an unshared answer in memory without telling redis', async () => {
     const { client } = fakeRedis()
     redis.client = client

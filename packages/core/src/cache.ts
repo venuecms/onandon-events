@@ -128,6 +128,7 @@ async function readThrough<T>(
   key: string,
   fetch: () => Promise<T>,
   keep: (data: NonNullable<T>) => boolean,
+  share: (data: NonNullable<T>) => boolean,
   shared: boolean | Promise<boolean>,
 ): Promise<T> {
   const stored = shared === false ? null : await readRemote(key)
@@ -140,29 +141,34 @@ async function readThrough<T>(
   if (Boolean(data) && keep(data as NonNullable<T>)) {
     const entry = { expiresAt: Date.now() + CACHE_TTL_SECONDS * 1000, data }
     remember(key, entry)
-    if (await shared) await writeRemote(key, entry)
+    if (share(data as NonNullable<T>) && (await shared)) {
+      await writeRemote(key, entry)
+    }
   }
   return data
 }
 
-// `keep` rejects answers that must not outlive this request (e.g. an empty store
-// ingestion may fill). `shared: false` is a key outside the space we issue
-// (cache-admission.ts): the bounded in-process layer still answers and
-// coalesces it, redis never sees it. A pending `shared` is awaited only where
-// it decides a write, so the check it stands for is off the read path and
-// overlaps the fetch on a miss.
+// `keep` rejects answers that must not outlive this request (e.g. an empty
+// store ingestion may fill); `share` rejects ones this instance may remember
+// but must not write where every instance reads them. `shared: false` is a key
+// outside the space we issue (cache-admission.ts): the bounded in-process layer
+// still answers and coalesces it, redis never sees it. A pending `shared` is
+// awaited only where it decides a write, so the check it stands for is off the
+// read path and overlaps the fetch on a miss.
 export async function cache<T>({
   type,
   params = [],
   shared = true,
   fetch,
   keep = () => true,
+  share = () => true,
 }: {
   type: CacheType
   params?: unknown[]
   shared?: boolean | Promise<boolean>
   fetch: () => Promise<T>
   keep?: (data: NonNullable<T>) => boolean
+  share?: (data: NonNullable<T>) => boolean
 }): Promise<T> {
   const key = getCacheKey(type, params)
   const memory = memCache.get(key)
@@ -171,7 +177,7 @@ export async function cache<T>({
   const pending = inFlight.get(key)
   if (pending) return pending as Promise<T>
 
-  const load = readThrough(key, fetch, keep, shared).finally(() => {
+  const load = readThrough(key, fetch, keep, share, shared).finally(() => {
     inFlight.delete(key)
   })
   inFlight.set(key, load)

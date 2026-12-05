@@ -63,11 +63,11 @@ export const eventsHandler: RouteHandler<typeof eventsRoute, ApiEnv> = async (
     type: 'feedPage',
     params: admission.params,
     shared: admission.shared,
-    // An empty page is worth keeping only where the filters are a set we
-    // bound; a text filter that matched nothing is a key we cannot tell from
-    // one a viewer typed, so it waits until it matches.
-    keep: ({ total, events }) =>
-      events.length > 0 || (total > 0 && sharesEmptyAnswer(filters)),
+    keep: ({ total, events }) => total > 0 || events.length > 0,
+    // An empty page is worth another instance's redis only where the filters
+    // are a set we bound: a text filter that matched nothing is a key we
+    // cannot tell from one a viewer typed, so it waits until it matches.
+    share: ({ events }) => events.length > 0 || sharesEmptyAnswer(filters),
     fetch: async () => {
       await ensureFresh()
       return loadFeedPage(filters, { cursor, limit }, nowMs)

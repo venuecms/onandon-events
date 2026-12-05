@@ -32,6 +32,7 @@ import {
   pgDidsWithExtras,
   pgExistingEventUris,
   pgFacetCandidateEvents,
+  pgFacetCandidates,
   pgGetMeta,
   pgGetRepoState,
   pgGetRepoStates,
@@ -64,6 +65,7 @@ import type {
   FollowCandidateRow,
   MapEventsRead,
 } from '../db/reads.ts'
+import type { FacetCandidate, FacetKind } from './filter.ts'
 import type { DbClient } from '../db/schema.ts'
 import { knob, redisKeyPrefix, redisUrl } from '../config.ts'
 import { environmentKey } from '../redis.ts'
@@ -822,6 +824,16 @@ export async function facetCandidateEvents(
 ): Promise<LeanEvent[]> {
   const db = await requireDb()
   return pgFacetCandidateEvents(db, q, cap, Date.now(), servingCutoffMs())
+}
+
+// The same slice with everything but the asked-for facet left behind.
+export async function facetCandidates(
+  facet: FacetKind,
+  q: string,
+  cap: number,
+): Promise<FacetCandidate[]> {
+  const db = await requireDb()
+  return pgFacetCandidates(db, facet, q, cap, Date.now(), servingCutoffMs())
 }
 
 export async function setMeta(field: string, value: string): Promise<void> {

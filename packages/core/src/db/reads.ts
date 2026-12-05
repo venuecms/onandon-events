@@ -21,7 +21,8 @@ import {
 } from '../events/parse.ts'
 import { queryTokens } from '../events/text.ts'
 import { orderTsSql } from './schema.ts'
-import type { DbClient } from './schema.ts'
+import type { DbClient, DbRow } from './schema.ts'
+import type { FacetCandidate, FacetKind } from '../events/filter.ts'
 import type { FeedCursor, FeedKey } from '../events/page.ts'
 import type { FeedPage, RepoState, VenueEventsPage } from '../events/store.ts'
 import { CARD_EVENT_OMITS, LEAN_EVENT_OMITS } from '../events/types.ts'
@@ -29,6 +30,7 @@ import type {
   CardEvent,
   EventExtras,
   EventFilters,
+  EventLocation,
   LeanEvent,
   VenueEvent,
 } from '../events/types.ts'
@@ -548,13 +550,18 @@ export async function pgLoadAllEvents(
 
 const LEAN_SELECT = `${LEAN_PAYLOAD}, ${extrasColumns(true)}`
 
-export async function pgFacetCandidateEvents(
+// The soonest upcoming events, topped up with the most recent past ones, in
+// that order. Two statements, two snapshots: an event whose ORDER_TS crosses
+// `now` between them can appear in both slices, so callers dedupe.
+async function facetCandidateRows<TRow extends DbRow>(
   db: DbClient,
+  select: string,
+  join: string,
   q: string,
   cap: number,
   nowMs: number,
   cutoffMs: number,
-): Promise<LeanEvent[]> {
+): Promise<TRow[]> {
   const query = q.trim()
   if (query && unanswerableQuery(query)) return []
   const ts = prefixTsquery(query)
@@ -562,49 +569,174 @@ export async function pgFacetCandidateEvents(
     const sql: SqlParams = { params: [] }
     const tsParam = push(sql, ts)
     const capParam = push(sql, cap)
-    const { rows } = await db.query<EventQueryRow>(
-      `select ${LEAN_SELECT}
-       from events e ${EXTRAS_JOIN}
+    const { rows } = await db.query<TRow>(
+      `select ${select}
+       from events e ${join}
        where e.search @@ to_tsquery('simple', ${tsParam})
          and ${horizonClause(sql, cutoffMs)}
        ${LATEST_FIRST}
        limit ${capParam}`,
       sql.params,
     )
-    return rowEvents(rows)
+    return rows
   }
   const now = new Date(nowMs).toISOString()
   // The upcoming slice needs no horizon clause: cutoff <= now always.
-  const upcoming = await db.query<EventQueryRow>(
-    `select ${LEAN_SELECT}
-     from events e ${EXTRAS_JOIN}
+  const upcoming = await db.query<TRow>(
+    `select ${select}
+     from events e ${join}
      where ${ORDER_TS} >= $1::timestamptz
      order by ${ORDER_TS}, e.uri collate "C"
      limit $2`,
     [now, cap],
   )
   const need = cap - upcoming.rows.length
-  if (need <= 0) return rowEvents(upcoming.rows)
+  if (need <= 0) return upcoming.rows
   const pastSql: SqlParams = { params: [] }
   const nowParam = push(pastSql, now)
   const needParam = push(pastSql, need)
-  const past = await db.query<EventQueryRow>(
-    `select ${LEAN_SELECT}
-     from events e ${EXTRAS_JOIN}
+  const past = await db.query<TRow>(
+    `select ${select}
+     from events e ${join}
      where ${ORDER_TS} < ${nowParam}::timestamptz
        and ${horizonClause(pastSql, cutoffMs)}
      order by ${ORDER_TS} desc, e.uri collate "C" desc
      limit ${needParam}`,
     pastSql.params,
   )
-  // Two statements, two snapshots: an event whose ORDER_TS crosses `now`
-  // between them can appear in both slices. First appearance wins.
+  return [...upcoming.rows, ...past.rows.reverse()]
+}
+
+export async function pgFacetCandidateEvents(
+  db: DbClient,
+  q: string,
+  cap: number,
+  nowMs: number,
+  cutoffMs: number,
+): Promise<LeanEvent[]> {
+  const rows = await facetCandidateRows<EventQueryRow>(
+    db,
+    LEAN_SELECT,
+    EXTRAS_JOIN,
+    q,
+    cap,
+    nowMs,
+    cutoffMs,
+  )
   const seen = new Set<string>()
-  return rowEvents([...upcoming.rows, ...past.rows.reverse()]).filter((e) => {
+  return rowEvents(rows).filter((e) => {
     if (seen.has(e.uri)) return false
     seen.add(e.uri)
     return true
   })
+}
+
+// Entry order is kept because collectCities reads the first entry with
+// coordinates as the event's, and locationLabel the first named one.
+function facetEntriesSql(column: string, fields: readonly string[]): string {
+  const pairs = fields.map((f) => `'${f}', entry->'${f}'`).join(',\n      ')
+  return `case when jsonb_typeof(${column}) = 'array' then (
+    select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+      ${pairs}
+    )) order by ord), '[]'::jsonb)
+    from jsonb_array_elements(${column}) with ordinality as item(entry, ord)
+  ) else '[]'::jsonb end`
+}
+
+// locationText's fields, and nothing else of an address: the rest is as much of
+// the row as everything else put together.
+const FACET_LOCATIONS = facetEntriesSql('e.locations', [
+  'name',
+  'locality',
+  'region',
+  'country',
+])
+
+// collectCities averages the coordinates of each locality it finds.
+const FACET_CITY_LOCATIONS = facetEntriesSql('e.locations', [
+  'locality',
+  'latitude',
+  'longitude',
+])
+
+// `order` rides along because toArtists sorts on it; nothing lists an artist's
+// links.
+const FACET_ARTIST_FIELDS = ['name', 'order'] as const
+
+// The record's tags and artists, not the lowercased `tags`/`artist_names`
+// columns the filters match on: a picker lists what the publisher typed. The
+// sidecar's artists replace the record's when it has any, as in filterClauses.
+const FACET_ARTISTS = `case
+  when x.artists is not null and jsonb_array_length(x.artists) > 0
+  then ${facetEntriesSql('x.artists', FACET_ARTIST_FIELDS)}
+  else ${facetEntriesSql(`e.payload->'artists'`, FACET_ARTIST_FIELDS)} end`
+
+type FacetCandidateRow = {
+  uri: string
+  tags: unknown
+  locations: unknown
+  artists: unknown
+}
+
+// Every kind selects the same column names, so a row reads the same way
+// whichever one asked.
+function facetSelect(facet: FacetKind): string {
+  if (facet === 'tag') {
+    return `e.uri, e.payload->'tags' as tags,
+            null::jsonb as locations, null::jsonb as artists`
+  }
+  if (facet === 'artist') {
+    return `e.uri, null::jsonb as tags,
+            null::jsonb as locations, ${FACET_ARTISTS} as artists`
+  }
+  const locations = facet === 'city' ? FACET_CITY_LOCATIONS : FACET_LOCATIONS
+  return `e.uri, null::jsonb as tags,
+          ${locations} as locations, null::jsonb as artists`
+}
+
+function toFacetStrings(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return value.filter((v): v is string => typeof v === 'string')
+}
+
+function toFacetLocations(value: unknown): EventLocation[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((entry: unknown) =>
+    entry && typeof entry === 'object' ? [entry as EventLocation] : [],
+  )
+}
+
+// What one picker counts its options from, and nothing else: the scan is capped
+// per keystroke, so the whole event per candidate is where transfer goes.
+export async function pgFacetCandidates(
+  db: DbClient,
+  facet: FacetKind,
+  q: string,
+  cap: number,
+  nowMs: number,
+  cutoffMs: number,
+): Promise<FacetCandidate[]> {
+  const rows = await facetCandidateRows<FacetCandidateRow>(
+    db,
+    facetSelect(facet),
+    facet === 'artist' ? EXTRAS_JOIN : '',
+    q,
+    cap,
+    nowMs,
+    cutoffMs,
+  )
+  const seen = new Set<string>()
+  const candidates: FacetCandidate[] = []
+  for (const row of rows) {
+    if (seen.has(row.uri)) continue
+    seen.add(row.uri)
+    candidates.push({
+      tags: toFacetStrings(row.tags),
+      locations: toFacetLocations(row.locations),
+      artists: toArtists(row.artists),
+    })
+  }
+  return candidates
 }
 
 type UriRow = EventQueryRow & { uri: string; recovered_cid: string | null }

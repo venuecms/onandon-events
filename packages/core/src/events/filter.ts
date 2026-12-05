@@ -201,8 +201,12 @@ export function cityKey(value: string): string {
 
 type CityAgg = { name: string; latSum: number; lngSum: number; n: number }
 
+// All a picker's options are counted from, so the read behind one can leave the
+// rest of the event in the database (pgFacetCandidates).
+export type FacetCandidate = Pick<LeanEvent, 'tags' | 'locations' | 'artists'>
+
 // Locality and coordinates often live in separate entries.
-function collectCities(events: LeanEvent[]): Map<string, CityAgg> {
+function collectCities(events: FacetCandidate[]): Map<string, CityAgg> {
   const cityAgg = new Map<string, CityAgg>()
   for (const e of events) {
     const eventCoords = e.locations.map(locationCoords).find(Boolean) ?? null
@@ -236,14 +240,14 @@ export function facetValueMatches(value: string, q: string): boolean {
   return valueMatches(value, queryTokens(q))
 }
 
-function facetValuesOf(e: LeanEvent, facet: FacetKind): string[] {
+function facetValuesOf(e: FacetCandidate, facet: FacetKind): string[] {
   if (facet === 'location') return e.locations.flatMap(locationText)
   if (facet === 'tag') return e.tags
   return (e.artists ?? []).map((a) => a.name)
 }
 
 export function collectFacetOptions(
-  events: LeanEvent[],
+  events: FacetCandidate[],
   facet: FacetKind,
   q: string,
   limit: number,

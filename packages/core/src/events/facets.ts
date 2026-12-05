@@ -1,6 +1,6 @@
 import { cache } from '../cache.ts'
 import { collectFacetOptions } from './filter.ts'
-import { facetCandidateEvents } from './store.ts'
+import { facetCandidates } from './store.ts'
 import type { FacetOption, FacetRequest } from '@onandon/events-contracts'
 
 // Here rather than in each caller: the cache key is the request, not the scan
@@ -19,7 +19,7 @@ export function loadFacetOptions(
     keep: (found) => found.length > 0,
     fetch: async () =>
       collectFacetOptions(
-        await facetCandidateEvents(q, FACET_SCAN_CAP),
+        await facetCandidates(facet, q, FACET_SCAN_CAP),
         facet,
         q,
         limit,

@@ -47,20 +47,32 @@ function canonicalize(value: unknown): unknown {
   )
 }
 
-function getCacheKey(type: CacheType, params: unknown[]): string {
-  const hash = createHash('sha256')
+function paramsHash(params: unknown[]): string {
+  return createHash('sha256')
     .update(JSON.stringify(canonicalize(params)))
     .digest('hex')
     .slice(0, 32)
-  return `${KEY_PREFIX}:cache:${CACHE_VERSION}:${type}:${hash}`
+}
+
+function getCacheKey(type: CacheType, params: unknown[]): string {
+  return `${KEY_PREFIX}:cache:${CACHE_VERSION}:${type}:${paramsHash(params)}`
+}
+
+function rememberIn<TValue>(
+  map: Map<string, TValue>,
+  key: string,
+  value: TValue,
+  max: number,
+): void {
+  map.delete(key)
+  map.set(key, value)
+  if (map.size <= max) return
+  const oldest = map.keys().next()
+  if (!oldest.done) map.delete(oldest.value)
 }
 
 function remember(key: string, entry: Entry): void {
-  memCache.delete(key)
-  memCache.set(key, entry)
-  if (memCache.size <= MEMORY_MAX_ENTRIES) return
-  const oldest = memCache.keys().next()
-  if (!oldest.done) memCache.delete(oldest.value)
+  rememberIn(memCache, key, entry, MEMORY_MAX_ENTRIES)
 }
 
 async function withTimeout<T>(operation: Promise<T>): Promise<T> {
@@ -130,7 +142,8 @@ async function readThrough<T>(
 }
 
 // `keep` rejects answers that must not outlive this request (e.g. an empty store
-// ingestion may fill).
+// ingestion may fill). `params: null` is a request outside the key space we
+// issue (cache-admission.ts): answered from the store, written nowhere.
 export async function cache<T>({
   type,
   params = [],
@@ -138,10 +151,11 @@ export async function cache<T>({
   keep = () => true,
 }: {
   type: CacheType
-  params?: unknown[]
+  params?: unknown[] | null
   fetch: () => Promise<T>
   keep?: (data: NonNullable<T>) => boolean
 }): Promise<T> {
+  if (params === null) return fetch()
   const key = getCacheKey(type, params)
   const memory = memCache.get(key)
   if (memory && memory.expiresAt > Date.now()) return memory.data as T
@@ -154,4 +168,55 @@ export async function cache<T>({
   })
   inFlight.set(key, load)
   return load
+}
+
+// A cursor is client-written, so a forged one that parses would cache a full
+// page of its own under a key no viewer asks for twice. Only the cursors our
+// own answers handed out are admitted: a first page needs none, and each page
+// announces the cursor it mints for the next.
+const issued = new Map<string, number>()
+const ISSUED_MAX_ENTRIES = 1000
+
+function issuedKey(params: unknown[]): string {
+  return `${KEY_PREFIX}:cache:${CACHE_VERSION}:issued:${paramsHash(params)}`
+}
+
+function issuedLocally(key: string): boolean {
+  const until = issued.get(key)
+  return until !== undefined && until > Date.now()
+}
+
+export async function announceIssued(params: unknown[]): Promise<void> {
+  const key = issuedKey(params)
+  if (issuedLocally(key)) return
+  rememberIn(
+    issued,
+    key,
+    Date.now() + CACHE_TTL_SECONDS * 1000,
+    ISSUED_MAX_ENTRIES,
+  )
+  try {
+    const write = async () => {
+      const redis = await getCacheRedisClient()
+      if (redis) await redis.set(key, '1', { EX: CACHE_TTL_SECONDS })
+    }
+    await withTimeout(write())
+  } catch (error) {
+    console.error('[cache] announce failed', error)
+  }
+}
+
+export async function wasIssued(params: unknown[]): Promise<boolean> {
+  const key = issuedKey(params)
+  if (issuedLocally(key)) return true
+  try {
+    const read = async () => {
+      const redis = await getCacheRedisClient()
+      return redis ? redis.get(key) : null
+    }
+    return (await withTimeout(read())) !== null
+  } catch (error) {
+    console.error('[cache] issued read failed', error)
+    return false
+  }
 }

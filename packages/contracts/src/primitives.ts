@@ -78,6 +78,16 @@ export function coordParam(n: number): number {
   return Number(n.toFixed(4))
 }
 
+// Public reads are cached under a key built from their filters, so a coordinate
+// has to name a cell another viewer will ask for rather than a point only this
+// request will. 0.01° is ~1.1km of latitude, inside the 10km smallest radius
+// the picker offers, and a tenth of the default.
+export const GEO_GRID_DEG = 0.01
+
+export function gridCoord(n: number): number {
+  return coordParam(Math.round(n / GEO_GRID_DEG) * GEO_GRID_DEG)
+}
+
 // Inside WGS84 (maplibre throws outside) and not the 0,0 missing sentinel.
 export function usableCoords(lat: number, lng: number): boolean {
   if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return false

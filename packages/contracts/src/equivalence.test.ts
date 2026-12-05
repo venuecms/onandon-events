@@ -25,10 +25,13 @@ import type { LegacyCoercerName } from './legacy.ts'
 
 // Each input runs through the legacy coercer and the schema. 'both-reject'
 // does not compare messages: the schema raises a ZodError where the coercer threw.
+// 'differs' is a place the schema has deliberately moved past the snapshot, and
+// says in `value` exactly where to.
 type Case = {
   name: string
   input: unknown
-  expect: 'same' | 'both-reject'
+  expect: 'same' | 'both-reject' | 'differs'
+  value?: unknown
 }
 
 type Suite = {
@@ -114,15 +117,18 @@ const SUITES: Suite[] = [
     schema: eventFiltersInputSchema,
     cases: [
       { name: 'empty', input: {}, expect: 'same' },
+      // The snapshot predates the grid a filter's coordinates are snapped to.
       {
         name: 'numeric geo',
         input: { lat: 52.52, lng: 13.405, radius: 25 },
-        expect: 'same',
+        expect: 'differs',
+        value: { lat: 52.52, lng: 13.41, radius: 25 },
       },
       {
         name: 'string geo',
         input: { lat: '52.52', lng: '13.405', radius: '25' },
-        expect: 'same',
+        expect: 'differs',
+        value: { lat: 52.52, lng: 13.41, radius: 25 },
       },
       {
         name: 'whitespace-padded geo',
@@ -873,7 +879,7 @@ describe.each(SUITES)('$coercer', ({ coercer, schema, cases }) => {
     }
   }
 
-  it.each(cases)('$expect for $name', ({ input, expect: relation }) => {
+  it.each(cases)('$expect for $name', ({ input, expect: relation, value }) => {
     const before = run(input)
     const after = schema.safeParse(input)
     if (relation === 'both-reject') {
@@ -888,7 +894,7 @@ describe.each(SUITES)('$coercer', ({ coercer, schema, cases }) => {
       legacyAccepted: before.ok,
       schemaAccepted: after.success,
     }).toEqual({ legacyAccepted: true, schemaAccepted: true })
-    expect(after.data).toEqual(before.value)
+    expect(after.data).toEqual(relation === 'differs' ? value : before.value)
   })
 
   it.each(NON_OBJECTS)(

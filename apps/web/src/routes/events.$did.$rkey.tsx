@@ -53,6 +53,7 @@ import { addressLines, headingPlace } from '#/lib/map/links'
 import { accountActivityQuery } from '#/lib/activity/queries'
 import { useActivityColumn } from '#/lib/activity/use-activity-column'
 import { EventNotFoundError, eventDetailQuery } from '#/lib/events/queries'
+import { PREVIEW_PAGE_SIZE } from '#/lib/events/page'
 import { eventShareCard, shareCardTags } from '#/lib/share-card'
 import { venueEventsPreviewQuery } from '#/lib/venues/queries'
 
@@ -449,7 +450,8 @@ function FactsColumn({ children }: { children: ReactNode }) {
 }
 
 const MORE_EVENTS_LIMIT = 4
-const MORE_EVENTS_PAGE = 12
+// One of the API's cacheable page sizes; another size is answered uncached.
+const MORE_EVENTS_PAGE = PREVIEW_PAGE_SIZE
 
 function MoreEventsFromAccount({
   did,

@@ -10,6 +10,7 @@ import {
   venueEventSchema,
 } from '@onandon/events-contracts'
 import { cache } from '@onandon/events-core/cache'
+import { admitFeedPage } from '@onandon/events-core/cache-admission'
 import { loadFacetOptions } from '@onandon/events-core/events/facets'
 import { ensureFresh } from '@onandon/events-core/events/jetstream'
 import { lookupEvent } from '@onandon/events-core/events/lookup'
@@ -50,23 +51,21 @@ export const eventsHandler: RouteHandler<typeof eventsRoute, ApiEnv> = async (
     ...filters
   } = c.req.valid('query')
   // One clock per scroll session, frozen into the cursor, so an event starting mid-session can't flip buckets between pages.
-  const { cursor, limit, nowMs } = normalizePageRequest({
+  const { cursor, limit, nowMs, resume } = normalizePageRequest({
     cursor: rawCursor,
     limit: rawLimit,
   })
+  const admission = await admitFeedPage(filters, limit, resume)
   const page = await cache({
     type: 'feedPage',
-    params: [filters, cursor, limit],
-    // The cursor is client-written, so it enlarges a key space the filters
-    // already left open (a jittered `lat` caches a full page under a fresh key
-    // too). Nothing bounds the distinct keys; the entry cap and the TTL bound
-    // what they cost. Closing it means admitting only keys we issued.
+    params: admission.params,
     keep: ({ total, events }) => total > 0 || events.length > 0,
     fetch: async () => {
       await ensureFresh()
       return loadFeedPage(filters, { cursor, limit }, nowMs)
     },
   })
+  await admission.issue(page.nextCursor)
   // An empty store may be seconds from ingestion, so only a populated one caches; an empty *result* against it is real.
   // `total` is 0 on cursor pages, so an empty one probes the count, and a failed probe must not reject the page.
   if (

@@ -1,4 +1,5 @@
 import { cache } from '../cache.ts'
+import { admitMapFilters } from '../cache-admission.ts'
 import { listFollowedDids } from '../curation/curation.ts'
 import { hasActiveFilters, hasGeoCoords } from '../events/filter.ts'
 import { ensureFresh } from '../events/jetstream.ts'
@@ -55,7 +56,7 @@ export async function loadPublicMap(
   }
   const data = await cache<MapEventsData>({
     type: 'mapEvents',
-    params: [filters],
+    params: admitMapFilters(filters),
     keep: ({ total }) => total > 0,
     fetch: async () => {
       await ensureFresh()

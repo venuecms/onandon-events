@@ -222,16 +222,23 @@ describe('toEventFilters', () => {
     // The router JSON-parses each param, so these arrive as numbers.
     const out = toEventFilters({
       q: 2026,
-      lat: 52.5111,
-      lng: 13.4432,
+      lat: 52.51,
+      lng: 13.44,
       radius: 25,
     })
     expect(out).toMatchObject({
       q: '2026',
-      lat: 52.5111,
-      lng: 13.4432,
+      lat: 52.51,
+      lng: 13.44,
       radius: 25,
     })
+  })
+
+  it('snaps a coordinate to the grid public reads are cached on', () => {
+    const out = toEventFilters({ lat: 52.5111, lng: 13.4432 })
+
+    expect(out).toMatchObject({ lat: 52.51, lng: 13.44 })
+    expect(toEventFilters({ lat: 52.509999, lng: 13.44 })).toEqual(out)
   })
 })
 

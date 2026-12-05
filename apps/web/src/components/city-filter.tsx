@@ -33,7 +33,7 @@ import {
   explicitRadiusKm,
   geoFilterPatch,
   toUrlFilters,
-  usableCoords,
+  usableGridCoords,
 } from '#/lib/events/filter'
 import {
   locationSelectionOfRegion,
@@ -189,11 +189,11 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
       CITY_PICKER_LIMIT,
     )
     if (typed !== '') return listed
-    // The city in force leads the list when absent, or nothing shows a tick. Through saveLocationSelection's
-    // usableCoords gate, so an option minted from 0,0 cannot tick and then fail to persist.
+    // The city in force leads the list when absent, or nothing shows a tick. Through the gate
+    // saveLocationSelection stores by, so an option that grids onto 0,0 cannot tick and then fail to persist.
     const { city, lat, lng } = effective
     if (!city || lat === undefined || lng === undefined) return listed
-    if (!usableCoords(lat, lng)) return listed
+    if (!usableGridCoords(lat, lng)) return listed
     if (listed.some((o) => cityKey(o.value) === cityKey(city))) return listed
     return [{ value: city, count: 0, lat, lng }, ...listed]
   }, [fetched, typed, effective])

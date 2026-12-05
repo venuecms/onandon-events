@@ -15,11 +15,11 @@ describe('toDiscoveryPrefs', () => {
   it('passes a well-formed payload through', () => {
     expect(
       toDiscoveryPrefs({
-        region: { lat: 52.52, lng: 13.405, city: 'Berlin' },
+        region: { lat: 52.52, lng: 13.41, city: 'Berlin' },
         interests: ['Music', 'theatre'],
       }),
     ).toEqual({
-      region: { lat: 52.52, lng: 13.405, city: 'Berlin' },
+      region: { lat: 52.52, lng: 13.41, city: 'Berlin' },
       interests: ['Music', 'theatre'],
     })
   })

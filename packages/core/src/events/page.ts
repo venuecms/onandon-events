@@ -4,6 +4,19 @@ export { clampLimit } from '@onandon/events-contracts/primitives'
 
 export const DEFAULT_PAGE_SIZE = 24
 export const MAX_PAGE_SIZE = 100
+/** The shorter page the event page's "more from this venue" rail reads. */
+export const PREVIEW_PAGE_SIZE = 12
+
+// A shared page's key carries its limit, so every size a caller may ask for is
+// a page of its own in redis. These are the sizes this app's readers ask for,
+// and the type is what keeps a reader from quietly asking for another: any
+// other size is answered without a shared entry.
+export const CACHEABLE_PAGE_SIZES = [
+  PREVIEW_PAGE_SIZE,
+  DEFAULT_PAGE_SIZE,
+] as const
+
+export type CacheablePageSize = (typeof CACHEABLE_PAGE_SIZES)[number]
 
 // Sort key (bucket, startMs, uri): the uri is a total-order tiebreak.
 type CursorKey = {

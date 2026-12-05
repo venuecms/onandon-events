@@ -1,8 +1,8 @@
 import {
   coerceEventFilters,
   coerceUrlFilters,
-  coordParam,
   FINITE_NUMBER_RE,
+  gridCoord,
   tagParam,
 } from '@onandon/events-contracts/primitives'
 import type { FacetKind, FacetOption } from '@onandon/events-contracts'
@@ -19,8 +19,10 @@ import type { EventFilters, EventLocation, LeanEvent } from './types.ts'
 export {
   coordParam,
   FINITE_NUMBER_RE,
+  gridCoord,
   tagParam,
   usableCoords,
+  usableGridCoords,
 } from '@onandon/events-contracts/primitives'
 
 // Nothing persists the default, so changing it changes every viewer's feed.
@@ -150,7 +152,7 @@ export function geoFilterPatch(
   lng: number,
   city?: string,
 ): { lat: number; lng: number; city: string | undefined } {
-  return { lat: coordParam(lat), lng: coordParam(lng), city }
+  return { lat: gridCoord(lat), lng: gridCoord(lng), city }
 }
 
 export function geoClearPatch(): {

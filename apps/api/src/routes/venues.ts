@@ -8,6 +8,7 @@ import {
   venueRefInputSchema,
 } from '@onandon/events-contracts'
 import { cache } from '@onandon/events-core/cache'
+import { admitVenuePage } from '@onandon/events-core/cache-admission'
 import { getVenueEventsPage } from '@onandon/events-core/events/jetstream'
 import { normalizePageRequest } from '@onandon/events-core/events/page'
 import { fetchVenuePosts } from '@onandon/events-core/posts/author-feed'
@@ -126,13 +127,18 @@ export const venueEventsHandler: RouteHandler<
 > = async (c) => {
   const { did } = c.req.valid('param')
   // One clock per scroll session, read off the cursor, as on the feed.
-  const { cursor, limit, nowMs } = normalizePageRequest(c.req.valid('query'))
+  const { cursor, limit, nowMs, resume } = normalizePageRequest(
+    c.req.valid('query'),
+  )
+  const admission = admitVenuePage(did, limit, resume)
   const page = await cache({
     type: 'venueEvents',
-    params: [did, cursor, limit],
+    params: admission.params,
+    shared: admission.shared,
     keep: ({ events }) => events.length > 0,
     fetch: () => getVenueEventsPage(did, { cursor, limit }, nowMs),
   })
+  await admission.issue(page.nextCursor)
   // "Empty" is a claim about one DID whose first event may land any moment, so it stays dynamic.
   if (page.events.length > 0) c.var.cachePublicly()
   return c.json(page, 200)

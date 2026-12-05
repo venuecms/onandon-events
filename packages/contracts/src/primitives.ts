@@ -73,15 +73,32 @@ export function tagParam(value: unknown): string[] | undefined {
   return out.length > 0 ? out : undefined
 }
 
-// Fixed precision, so a stored city pick compares equal to the list's.
+// Four decimals, ~11m: the precision a map link and a pin key carry.
 export function coordParam(n: number): number {
   return Number(n.toFixed(4))
+}
+
+// Public reads are cached under a key built from their filters, so a coordinate
+// has to name a cell another viewer will ask for rather than a point only this
+// request will. 0.01° is ~1.1km of latitude: a tenth of the 10km radius the
+// picker offers at its narrowest, and nothing at the 100km default.
+export const GEO_GRID_DEG = 0.01
+
+export function gridCoord(n: number): number {
+  return coordParam(Math.round(n / GEO_GRID_DEG) * GEO_GRID_DEG)
 }
 
 // Inside WGS84 (maplibre throws outside) and not the 0,0 missing sentinel.
 export function usableCoords(lat: number, lng: number): boolean {
   if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return false
   return !(lat === 0 && lng === 0)
+}
+
+// Usable as given and still usable once snapped, since storing snaps it: a
+// point half a cell from the null island becomes the 0,0 the readers take for
+// "no coordinates".
+export function usableGridCoords(lat: number, lng: number): boolean {
+  return usableCoords(lat, lng) && usableCoords(gridCoord(lat), gridCoord(lng))
 }
 
 // Pattern source, since the pg reader embeds it in a POSIX `~` match; digit
@@ -187,8 +204,8 @@ export function parseRegion(value: unknown): SavedRegion | null {
   }
   if (typeof lat !== 'number' || !Number.isFinite(lat)) return null
   if (typeof lng !== 'number' || !Number.isFinite(lng)) return null
-  if (!usableCoords(lat, lng)) return null
-  const region: SavedRegion = { lat: coordParam(lat), lng: coordParam(lng) }
+  if (!usableGridCoords(lat, lng)) return null
+  const region: SavedRegion = { lat: gridCoord(lat), lng: gridCoord(lng) }
   if (typeof city === 'string') {
     const cleaned = cleanParam(city)
     if (cleaned) region.city = cleaned

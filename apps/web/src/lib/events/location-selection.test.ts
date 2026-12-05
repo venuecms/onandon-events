@@ -37,9 +37,22 @@ describe('location selection (VEN-1047)', () => {
     )
     expect(readLocationSelection(jar)).toEqual({
       kind: 'city',
-      lat: 59.3293,
-      lng: 18.0686,
+      lat: 59.33,
+      lng: 18.07,
       city: 'Stockholm',
+    })
+  })
+
+  it('stores a pick on the grid the readers filter by', () => {
+    const jar = memoryJar()
+    saveLocationSelection(
+      { kind: 'near-me', lat: 59.3329123, lng: 18.0686987 },
+      jar,
+    )
+    expect(readLocationSelection(jar)).toEqual({
+      kind: 'near-me',
+      lat: 59.33,
+      lng: 18.07,
     })
   })
 
@@ -99,8 +112,8 @@ describe('location selection (VEN-1047)', () => {
     )
     expect(readLocationSelection(jar)).toEqual({
       kind: 'city',
-      lat: 59.3293,
-      lng: 18.0686,
+      lat: 59.33,
+      lng: 18.07,
       city: 'Stockholm',
     })
   })
@@ -145,8 +158,8 @@ describe('location selection (VEN-1047)', () => {
       )
       expect(readLocationSelection(jar)).toEqual({
         kind: 'city',
-        lat: 59.3293,
-        lng: 18.0686,
+        lat: 59.33,
+        lng: 18.07,
         city: 'Stockholm',
         radiusKm: 100,
       })
@@ -211,7 +224,7 @@ describe('location selection (VEN-1047)', () => {
       expect(readLocationSelection(jar)).toEqual({
         kind: 'city',
         lat: 52.52,
-        lng: 13.405,
+        lng: 13.41,
         city: 'Berlin',
       })
     })
@@ -244,8 +257,8 @@ describe('saveLocationRadius', () => {
     saveLocationRadius(250, { lat: 59.3293, lng: 18.0686 }, jar)
     expect(readLocationSelection(jar)).toEqual({
       kind: 'city',
-      lat: 59.3293,
-      lng: 18.0686,
+      lat: 59.33,
+      lng: 18.07,
       city: 'Stockholm',
       radiusKm: 250,
     })
@@ -277,8 +290,8 @@ describe('saveLocationRadius', () => {
     saveLocationRadius(250, { lat: 52.52, lng: 13.405 }, jar)
     expect(readLocationSelection(jar)).toEqual({
       kind: 'city',
-      lat: 59.3293,
-      lng: 18.0686,
+      lat: 59.33,
+      lng: 18.07,
       city: 'Stockholm',
       radiusKm: 100,
     })

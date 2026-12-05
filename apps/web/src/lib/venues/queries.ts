@@ -1,6 +1,7 @@
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query'
 import { PUBLIC_READ_STALE_TIME } from '#/lib/query-cache'
 import { fetchVenueEvents, fetchVenueNews, fetchVenueProfile } from './api'
+import type { CacheablePageSize } from '#/lib/events/page'
 
 // Public reads only: these entries are shared across viewers, so none may
 // touch the session.
@@ -31,7 +32,7 @@ export function venueEventsInfiniteQuery(did: string) {
 
 // Deliberately not venueEventsInfiniteQuery: a teaser shouldn't inherit a deep
 // scroll session's serial all-pages refetch.
-export function venueEventsPreviewQuery(did: string, limit: number) {
+export function venueEventsPreviewQuery(did: string, limit: CacheablePageSize) {
   return queryOptions({
     queryKey: ['venue-events-preview', did, limit] as const,
     queryFn: ({ signal }) => fetchVenueEvents({ did, limit }, { signal }),

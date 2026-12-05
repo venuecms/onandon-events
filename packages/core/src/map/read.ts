@@ -1,4 +1,5 @@
 import { cache } from '../cache.ts'
+import { admitMapFilters, sharesEmptyAnswer } from '../cache-admission.ts'
 import { listFollowedDids } from '../curation/curation.ts'
 import { hasActiveFilters, hasGeoCoords } from '../events/filter.ts'
 import { ensureFresh } from '../events/jetstream.ts'
@@ -53,10 +54,16 @@ export async function loadPublicMap(
       scope: 'needs-location',
     }
   }
+  const admission = admitMapFilters(filters)
   const data = await cache<MapEventsData>({
     type: 'mapEvents',
-    params: [filters],
+    params: admission.params,
+    shared: admission.shared,
     keep: ({ total }) => total > 0,
+    // Nothing plotted is worth another instance's redis only where the filters
+    // are a set we bound; a text filter that plotted nothing is a key we
+    // cannot tell from one a viewer typed.
+    share: ({ pins }) => pins.length > 0 || sharesEmptyAnswer(filters),
     fetch: async () => {
       await ensureFresh()
       const [{ events, matched, plottable }, summary] = await Promise.all([

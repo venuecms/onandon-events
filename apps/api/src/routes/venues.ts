@@ -134,6 +134,7 @@ export const venueEventsHandler: RouteHandler<
   const page = await cache({
     type: 'venueEvents',
     params: admission.params,
+    shared: admission.shared,
     keep: ({ events }) => events.length > 0,
     fetch: () => getVenueEventsPage(did, { cursor, limit }, nowMs),
   })

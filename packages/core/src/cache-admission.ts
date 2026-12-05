@@ -7,23 +7,27 @@ import {
   RADIUS_OPTIONS,
 } from './events/filter.ts'
 import { CACHEABLE_PAGE_SIZES, encodeCursor } from './events/page.ts'
-import type { FeedCursor } from './events/page.ts'
+import type { CacheablePageSize, FeedCursor } from './events/page.ts'
 import type { EventFilters } from '@onandon/events-contracts'
 
-// A public read's cache key is built from query input, so the values admitted
-// have to be the ones this app's own readers ask for: every other value a
-// caller can invent is otherwise a full page in redis that no viewer reads
-// again. Admitted means the key carries it; anything else is answered from the
-// store and written nowhere.
+// A public read's cache key is built from query input, so the values a shared
+// entry is written for have to be the ones this app's own readers ask for:
+// every other value a caller can invent is otherwise a page in redis that no
+// viewer reads again. An unshared key is still answered and still coalesced,
+// just from the bounded in-process layer alone.
 //
 // Typed text is the exception, since nothing identifies a search as one we
-// issued: it is folded and length-capped here, and the rate limiter is what
-// bounds how many of them one caller can write.
+// issued: it is folded and length-capped here. What an invented one costs is an
+// entry, not a page — it matches nothing, so there are no rows to hold.
 
 const TEXT_MAX = 128
 
 // Past a handful, a tag selection is one no second viewer makes.
 const CACHEABLE_TAGS_MAX = 8
+
+// Every field spelled out, so a filter added to the type fails here rather than
+// keying two different searches the same.
+type FilterKey = { [K in keyof Required<EventFilters>]: EventFilters[K] }
 
 // Folded rather than refused: the store lowercases and trims every text filter
 // it matches on, so two spellings are one answer and belong under one key.
@@ -31,67 +35,86 @@ function fold(value: string | undefined): string | undefined {
   return value?.trim().toLowerCase()
 }
 
-export function admitFilters(f: EventFilters): EventFilters | null {
+type GeoKey = Pick<FilterKey, 'lat' | 'lng' | 'radius'>
+
+const NO_GEO: GeoKey = { lat: undefined, lng: undefined, radius: undefined }
+
+function admitGeo(f: EventFilters): GeoKey | null {
+  if (!hasGeoCoords(f)) return NO_GEO
+  if (f.lat !== gridCoord(f.lat) || f.lng !== gridCoord(f.lng)) return null
+  const radius = explicitRadiusKm(f)
+  if (radius !== undefined && !RADIUS_OPTIONS.includes(radius)) return null
+  return {
+    lat: f.lat,
+    lng: f.lng,
+    // The default is what the absence of a radius already means.
+    radius: radius === DEFAULT_RADIUS_KM ? undefined : radius,
+  }
+}
+
+export function admitFilters(f: EventFilters): FilterKey | null {
   if ((f.tag?.length ?? 0) > CACHEABLE_TAGS_MAX) return null
   const texts = [f.q, f.location, f.mode, f.artist, ...(f.tag ?? [])]
   if (texts.some((value) => value !== undefined && value.length > TEXT_MAX)) {
     return null
   }
-  // `city` is a label no reader filters on, so its value never reaches the key.
-  const admitted: EventFilters = {
+  const geo = admitGeo(f)
+  if (!geo) return null
+  return {
     q: fold(f.q),
     location: fold(f.location),
     mode: fold(f.mode),
     artist: fold(f.artist),
     tag: f.tag?.map((tag) => tag.toLowerCase()).sort(),
-  }
-  if (!hasGeoCoords(f)) return admitted
-  if (f.lat !== gridCoord(f.lat) || f.lng !== gridCoord(f.lng)) return null
-  const radius = explicitRadiusKm(f)
-  if (radius !== undefined && !RADIUS_OPTIONS.includes(radius)) return null
-  return {
-    ...admitted,
-    lat: f.lat,
-    lng: f.lng,
-    // A radius sizes a circle only alongside coordinates, and the default is
-    // what its absence already means.
-    ...(radius !== undefined && radius !== DEFAULT_RADIUS_KM && { radius }),
+    // A label no read filters on, so its value never reaches the key.
+    city: undefined,
+    ...geo,
   }
 }
 
-export function admitMapFilters(filters: EventFilters): unknown[] | null {
-  const admitted = admitFilters(filters)
-  return admitted && [admitted]
+export type CacheAdmission = {
+  params: unknown[]
+  /** false for a key outside the space we issue: no entry is shared for it. */
+  shared: boolean
 }
 
-function admitLimit(limit: number): number | null {
-  return CACHEABLE_PAGE_SIZES.includes(limit) ? limit : null
-}
-
-export type PageAdmission = {
-  /** null for a request outside the key space we issue. */
-  params: unknown[] | null
-  /** Admits the cursor this page minted, so the page after it is cacheable. */
+export type PageAdmission = CacheAdmission & {
+  /** Admits the cursor this page minted, so the page after it is shareable. */
   issue: (nextCursor: string | null) => Promise<void>
 }
 
-const UNCACHEABLE: PageAdmission = {
-  params: null,
-  issue: () => Promise.resolve(),
+export function admitMapFilters(filters: EventFilters): CacheAdmission {
+  const admitted = admitFilters(filters)
+  return admitted
+    ? { params: [admitted], shared: true }
+    : { params: [filters], shared: false }
 }
+
+function admitLimit(limit: number): CacheablePageSize | null {
+  return CACHEABLE_PAGE_SIZES.find((size) => size === limit) ?? null
+}
+
+const NOTHING_TO_ISSUE = () => Promise.resolve()
 
 async function admitPage(
   scope: unknown[] | null,
+  unshared: unknown[],
   resume: FeedCursor | null,
 ): Promise<PageAdmission> {
-  if (!scope) return UNCACHEABLE
   // The canonical form, not the string as it arrived: a cursor addresses the
   // page its decoded key names, so a re-spelling of one we issued is not a new
   // page and must not key as one.
   const cursor = resume ? encodeCursor(resume) : null
-  if (cursor && !(await wasIssued([...scope, cursor]))) return UNCACHEABLE
+  const alone = {
+    params: [...unshared, cursor],
+    shared: false,
+    issue: NOTHING_TO_ISSUE,
+  }
+  if (!scope) return alone
+  if (cursor && !(await wasIssued([...scope, cursor]))) return alone
   return {
     params: [...scope, cursor],
+    shared: true,
     issue: (next) =>
       next ? announceIssued([...scope, next]) : Promise.resolve(),
   }
@@ -104,8 +127,11 @@ export function admitFeedPage(
 ): Promise<PageAdmission> {
   const admitted = admitFilters(filters)
   const size = admitLimit(limit)
-  const scope = admitted && size !== null ? ['feedPage', admitted, size] : null
-  return admitPage(scope, resume)
+  return admitPage(
+    admitted && size !== null ? ['feedPage', admitted, size] : null,
+    ['feedPage', filters, limit],
+    resume,
+  )
 }
 
 export function admitVenuePage(
@@ -114,5 +140,9 @@ export function admitVenuePage(
   resume: FeedCursor | null,
 ): Promise<PageAdmission> {
   const size = admitLimit(limit)
-  return admitPage(size === null ? null : ['venueEvents', did, size], resume)
+  return admitPage(
+    size === null ? null : ['venueEvents', did, size],
+    ['venueEvents', did, limit],
+    resume,
+  )
 }

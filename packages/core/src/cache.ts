@@ -125,8 +125,9 @@ async function readThrough<T>(
   key: string,
   fetch: () => Promise<T>,
   keep: (data: NonNullable<T>) => boolean,
+  shared: boolean,
 ): Promise<T> {
-  const stored = await readRemote(key)
+  const stored = shared ? await readRemote(key) : null
   if (stored) {
     remember(key, stored)
     return stored.data as T
@@ -136,26 +137,28 @@ async function readThrough<T>(
   if (Boolean(data) && keep(data as NonNullable<T>)) {
     const entry = { expiresAt: Date.now() + CACHE_TTL_SECONDS * 1000, data }
     remember(key, entry)
-    await writeRemote(key, entry)
+    if (shared) await writeRemote(key, entry)
   }
   return data
 }
 
 // `keep` rejects answers that must not outlive this request (e.g. an empty store
-// ingestion may fill). `params: null` is a request outside the key space we
-// issue (cache-admission.ts): answered from the store, written nowhere.
+// ingestion may fill). `shared: false` is a key outside the space we issue
+// (cache-admission.ts): the bounded in-process layer still answers and
+// coalesces it, redis never sees it.
 export async function cache<T>({
   type,
   params = [],
+  shared = true,
   fetch,
   keep = () => true,
 }: {
   type: CacheType
-  params?: unknown[] | null
+  params?: unknown[]
+  shared?: boolean
   fetch: () => Promise<T>
   keep?: (data: NonNullable<T>) => boolean
 }): Promise<T> {
-  if (params === null) return fetch()
   const key = getCacheKey(type, params)
   const memory = memCache.get(key)
   if (memory && memory.expiresAt > Date.now()) return memory.data as T
@@ -163,7 +166,7 @@ export async function cache<T>({
   const pending = inFlight.get(key)
   if (pending) return pending as Promise<T>
 
-  const load = readThrough(key, fetch, keep).finally(() => {
+  const load = readThrough(key, fetch, keep, shared).finally(() => {
     inFlight.delete(key)
   })
   inFlight.set(key, load)
@@ -174,36 +177,49 @@ export async function cache<T>({
 // page of its own under a key no viewer asks for twice. Only the cursors our
 // own answers handed out are admitted: a first page needs none, and each page
 // announces the cursor it mints for the next.
-const issued = new Map<string, number>()
+// `remote` is whether the other instances were told, so a failed write is
+// retried rather than remembered as done.
+type Issued = { expiresAt: number; remote: boolean }
+
+const issued = new Map<string, Issued>()
 const ISSUED_MAX_ENTRIES = 1000
 
 function issuedKey(params: unknown[]): string {
   return `${KEY_PREFIX}:cache:${CACHE_VERSION}:issued:${paramsHash(params)}`
 }
 
-function issuedLocally(key: string): boolean {
-  const until = issued.get(key)
-  return until !== undefined && until > Date.now()
+function issuedLocally(key: string): Issued | undefined {
+  const entry = issued.get(key)
+  return entry && entry.expiresAt > Date.now() ? entry : undefined
+}
+
+async function writeIssued(key: string): Promise<boolean> {
+  try {
+    const write = async () => {
+      const redis = await getCacheRedisClient()
+      if (!redis) return false
+      await redis.set(key, '1', { EX: CACHE_TTL_SECONDS })
+      return true
+    }
+    return await withTimeout(write())
+  } catch (error) {
+    console.error('[cache] announce failed', error)
+    return false
+  }
 }
 
 export async function announceIssued(params: unknown[]): Promise<void> {
   const key = issuedKey(params)
-  if (issuedLocally(key)) return
+  if (issuedLocally(key)?.remote) return
+  // Remembered even when the write fails: this instance did issue the cursor,
+  // and only telling the others is left to retry.
+  const remote = await writeIssued(key)
   rememberIn(
     issued,
     key,
-    Date.now() + CACHE_TTL_SECONDS * 1000,
+    { expiresAt: Date.now() + CACHE_TTL_SECONDS * 1000, remote },
     ISSUED_MAX_ENTRIES,
   )
-  try {
-    const write = async () => {
-      const redis = await getCacheRedisClient()
-      if (redis) await redis.set(key, '1', { EX: CACHE_TTL_SECONDS })
-    }
-    await withTimeout(write())
-  } catch (error) {
-    console.error('[cache] announce failed', error)
-  }
 }
 
 export async function wasIssued(params: unknown[]): Promise<boolean> {

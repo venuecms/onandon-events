@@ -139,11 +139,15 @@ describe('admitFilters', () => {
 })
 
 describe('admitMapFilters', () => {
-  it('is the admitted filters, or nothing to key at all', () => {
-    expect(admitMapFilters({ lat: 52.51, lng: 13.44 })).toEqual([
-      admitFilters({ lat: 52.51, lng: 13.44 }),
-    ])
-    expect(admitMapFilters({ lat: 52.510001, lng: 13.44 })).toBeNull()
+  it('shares the admitted filters and keeps the rest to itself', () => {
+    expect(admitMapFilters({ lat: 52.51, lng: 13.44 })).toEqual({
+      params: [admitFilters({ lat: 52.51, lng: 13.44 })],
+      shared: true,
+    })
+    expect(admitMapFilters({ lat: 52.510001, lng: 13.44 })).toEqual({
+      params: [{ lat: 52.510001, lng: 13.44 }],
+      shared: false,
+    })
   })
 })
 
@@ -159,15 +163,20 @@ describe('admitFeedPage', () => {
     ])
   })
 
-  it('refuses a page size nothing issues', async () => {
-    expect((await admitFeedPage({}, 37, null)).params).toBeNull()
+  it('shares no entry for a page size nothing issues', async () => {
+    expect(await admitFeedPage({}, 37, null)).toMatchObject({
+      params: ['feedPage', {}, 37, null],
+      shared: false,
+    })
   })
 
-  it('refuses filters it cannot key', async () => {
+  it('shares no entry for filters it cannot key', async () => {
     const off = { lat: 52.510001, lng: 13.44 }
-    expect(
-      (await admitFeedPage(off, DEFAULT_PAGE_SIZE, null)).params,
-    ).toBeNull()
+
+    expect(await admitFeedPage(off, DEFAULT_PAGE_SIZE, null)).toMatchObject({
+      params: ['feedPage', off, DEFAULT_PAGE_SIZE, null],
+      shared: false,
+    })
   })
 
   it('refuses a cursor no page of ours minted', async () => {
@@ -181,7 +190,7 @@ describe('admitFeedPage', () => {
       resumeFrom(forged),
     )
 
-    expect(admission.params).toBeNull()
+    expect(admission.shared).toBe(false)
     expect(client.set).not.toHaveBeenCalled()
   })
 
@@ -194,12 +203,10 @@ describe('admitFeedPage', () => {
     await first.issue(minted)
     const next = await admitFeedPage({}, DEFAULT_PAGE_SIZE, resumeFrom(minted))
 
-    expect(next.params).toEqual([
-      'feedPage',
-      admitFilters({}),
-      DEFAULT_PAGE_SIZE,
-      minted,
-    ])
+    expect(next).toMatchObject({
+      params: ['feedPage', admitFilters({}), DEFAULT_PAGE_SIZE, minted],
+      shared: true,
+    })
   })
 
   it('admits it under the scope that announced it and no other', async () => {
@@ -220,8 +227,8 @@ describe('admitFeedPage', () => {
       resumeFrom(minted),
     )
 
-    expect(elsewhere.params).toBeNull()
-    expect(here.params).not.toBeNull()
+    expect(elsewhere.shared).toBe(false)
+    expect(here.shared).toBe(true)
   })
 
   it('announces the cursor another instance will be asked for', async () => {
@@ -267,11 +274,11 @@ describe('admitFeedPage', () => {
       resumeFrom(minted),
     )
 
-    expect(admission.params).not.toBeNull()
+    expect(admission.shared).toBe(true)
     expect(client.get).toHaveBeenCalled()
   })
 
-  it('refuses a cursor page with no redis to have announced it', async () => {
+  it('shares no cursor page with no redis to have announced it', async () => {
     const minted = cursorFor('at://did:plc:venue/collection/norediscursor')
 
     const admission = await admitFeedPage(
@@ -280,7 +287,41 @@ describe('admitFeedPage', () => {
       resumeFrom(minted),
     )
 
-    expect(admission.params).toBeNull()
+    expect(admission.shared).toBe(false)
+  })
+
+  it('announces again when the write that would have told the others failed', async () => {
+    const { client } = fakeRedis()
+    client.set.mockRejectedValueOnce(new Error('down'))
+    redis.client = client
+    const minted = cursorFor('at://did:plc:venue/collection/retried')
+
+    await (await admitFeedPage({}, DEFAULT_PAGE_SIZE, null)).issue(minted)
+    await (await admitFeedPage({}, DEFAULT_PAGE_SIZE, null)).issue(minted)
+
+    expect(client.set).toHaveBeenCalledTimes(2)
+  })
+
+  it('admits the cursor it issued even while that write keeps failing', async () => {
+    const { client } = fakeRedis()
+    client.set.mockRejectedValue(new Error('down'))
+    client.get.mockResolvedValue(null)
+    redis.client = client
+    const minted = cursorFor('at://did:plc:venue/collection/writedown')
+
+    await (
+      await admitFeedPage({ q: 'writedown' }, DEFAULT_PAGE_SIZE, null)
+    ).issue(minted)
+
+    expect(
+      (
+        await admitFeedPage(
+          { q: 'writedown' },
+          DEFAULT_PAGE_SIZE,
+          resumeFrom(minted),
+        )
+      ).shared,
+    ).toBe(true)
   })
 })
 
@@ -290,12 +331,10 @@ describe('admitVenuePage', () => {
     redis.client = client
     const minted = cursorFor('at://did:plc:venue/collection/venuerkey')
     const first = await admitVenuePage('did:plc:venue', DEFAULT_PAGE_SIZE, null)
-    expect(first.params).toEqual([
-      'venueEvents',
-      'did:plc:venue',
-      DEFAULT_PAGE_SIZE,
-      null,
-    ])
+    expect(first).toMatchObject({
+      params: ['venueEvents', 'did:plc:venue', DEFAULT_PAGE_SIZE, null],
+      shared: true,
+    })
 
     await first.issue(minted)
 
@@ -306,8 +345,8 @@ describe('admitVenuePage', () => {
           DEFAULT_PAGE_SIZE,
           resumeFrom(minted),
         )
-      ).params,
-    ).not.toBeNull()
+      ).shared,
+    ).toBe(true)
     expect(
       (
         await admitVenuePage(
@@ -315,7 +354,7 @@ describe('admitVenuePage', () => {
           DEFAULT_PAGE_SIZE,
           resumeFrom(minted),
         )
-      ).params,
-    ).toBeNull()
+      ).shared,
+    ).toBe(false)
   })
 })

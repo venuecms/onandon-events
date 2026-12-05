@@ -54,9 +54,11 @@ export async function loadPublicMap(
       scope: 'needs-location',
     }
   }
+  const admission = admitMapFilters(filters)
   const data = await cache<MapEventsData>({
     type: 'mapEvents',
-    params: admitMapFilters(filters),
+    params: admission.params,
+    shared: admission.shared,
     keep: ({ total }) => total > 0,
     fetch: async () => {
       await ensureFresh()

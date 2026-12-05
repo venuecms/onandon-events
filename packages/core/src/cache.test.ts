@@ -176,6 +176,32 @@ describe('cache', () => {
     expect(client.set).not.toHaveBeenCalled()
   })
 
+  it('keeps an unshared answer in memory without telling redis', async () => {
+    const { client } = fakeRedis()
+    redis.client = client
+    const params = uniqueParams()
+    const fetch = vi.fn(() => Promise.resolve({ value: 1 }))
+
+    await cache({ type: 'feedPage', params, shared: false, fetch })
+    await cache({ type: 'feedPage', params, shared: false, fetch })
+
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(client.get).not.toHaveBeenCalled()
+    expect(client.set).not.toHaveBeenCalled()
+  })
+
+  it('still coalesces concurrent unshared misses', async () => {
+    const params = uniqueParams()
+    const fetch = vi.fn(() => Promise.resolve({ value: 1 }))
+
+    await Promise.all([
+      cache({ type: 'feedPage', params, shared: false, fetch }),
+      cache({ type: 'feedPage', params, shared: false, fetch }),
+    ])
+
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
   it('shares one fetch between concurrent misses', async () => {
     const params = uniqueParams()
     const fetch = vi.fn(() => Promise.resolve({ value: 1 }))

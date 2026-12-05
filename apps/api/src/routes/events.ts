@@ -59,6 +59,7 @@ export const eventsHandler: RouteHandler<typeof eventsRoute, ApiEnv> = async (
   const page = await cache({
     type: 'feedPage',
     params: admission.params,
+    shared: admission.shared,
     keep: ({ total, events }) => total > 0 || events.length > 0,
     fetch: async () => {
       await ensureFresh()

@@ -1,4 +1,5 @@
 import { cache } from '../cache.ts'
+import { admitFacetRequest } from '../cache-admission.ts'
 import { collectFacetOptions } from './filter.ts'
 import { facetCandidateEvents } from './store.ts'
 import type { FacetOption, FacetRequest } from '@onandon/events-contracts'
@@ -12,9 +13,11 @@ export function loadFacetOptions(
   request: FacetRequest,
 ): Promise<FacetOption[]> {
   const { facet, q, limit } = request
+  const admission = admitFacetRequest(request)
   return cache({
     type: 'facetOptions',
-    params: [facet, q, limit],
+    params: admission.params,
+    shared: admission.shared,
     // The candidate set is capped, so an empty result is no evidence of an empty store.
     keep: (found) => found.length > 0,
     fetch: async () =>

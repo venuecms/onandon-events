@@ -1,8 +1,10 @@
 import {
+  DEFAULT_FACET_LIMIT,
   EVENT_MODES,
   gridCoord,
+  MAX_FACET_LIMIT,
   usableGridCoords,
-} from '@onandon/events-contracts/primitives'
+} from '@onandon/events-contracts'
 import { announceIssued, wasIssued } from './cache.ts'
 import type { ShareCheck } from './cache.ts'
 import {
@@ -14,7 +16,7 @@ import {
 import { CACHEABLE_PAGE_SIZES, encodeCursor } from './events/page.ts'
 import { queryTokens } from './events/text.ts'
 import type { CacheablePageSize, FeedCursor } from './events/page.ts'
-import type { EventFilters } from '@onandon/events-contracts'
+import type { EventFilters, FacetRequest } from '@onandon/events-contracts'
 
 // A public read's cache key is built from query input, so the values a shared
 // entry is written for have to be the ones this app's own readers ask for:
@@ -23,10 +25,11 @@ import type { EventFilters } from '@onandon/events-contracts'
 // just from the bounded in-process layer alone.
 //
 // Typed text is the exception, since nothing identifies a search as one we
-// issued: it is folded to the form the reader matches on and length-capped
-// here, and an invented value buys an entry only once it matched something.
-// `q` is prefix-matched, so a short one matches plenty: what bounds a caller
-// walking prefixes is the request rate, which is not this module's to hold.
+// issued: it is folded to the form the reader matches on, capped in length and
+// in tokens, and an invented value buys an entry only once it matched
+// something. A short `q` is prefix-matched, so it matches plenty: one request
+// still writes at most one entry, and holding down how many requests a caller
+// may make is a separate job from keying them.
 
 const TEXT_MAX = 128
 
@@ -132,6 +135,26 @@ export type CacheAdmission = {
 export type PageAdmission = CacheAdmission & {
   /** Admits the cursor this page minted, so the page after it is shareable. */
   issue: (nextCursor: string | null) => Promise<void>
+}
+
+// `facetRequestOf` clamps a limit into range rather than refusing it, so every
+// size in that range is a key; these are the two the pickers ask for.
+const SHAREABLE_FACET_LIMITS: readonly number[] = [
+  DEFAULT_FACET_LIMIT,
+  MAX_FACET_LIMIT,
+]
+
+export function admitFacetRequest(request: FacetRequest): CacheAdmission {
+  const { facet, q, limit } = request
+  const folded = foldQuery(q)
+  const shared =
+    folded !== null &&
+    q.length <= TEXT_MAX &&
+    SHAREABLE_FACET_LIMITS.includes(limit)
+  return {
+    params: shared ? [facet, folded, limit] : [facet, q, limit],
+    shared,
+  }
 }
 
 export function admitMapFilters(filters: EventFilters): CacheAdmission {

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  admitFacetRequest,
   admitFeedPage,
   admitFilters,
   admitMapFilters,
@@ -176,6 +177,30 @@ describe('admitFilters', () => {
   it('refuses a combination of tags, which outnumber the tags themselves', () => {
     expect(admitFilters({ tag: ['drone'] })).not.toBeNull()
     expect(admitFilters({ tag: ['drone', 'techno'] })).toBeNull()
+  })
+})
+
+describe('admitFacetRequest', () => {
+  it('shares the picker sizes under a folded query', () => {
+    expect(admitFacetRequest({ facet: 'tag', q: 'DRONE?', limit: 20 })).toEqual(
+      { params: ['tag', 'drone', 20], shared: true },
+    )
+    expect(admitFacetRequest({ facet: 'city', q: '', limit: 50 })).toEqual({
+      params: ['city', undefined, 50],
+      shared: true,
+    })
+  })
+
+  it('shares nothing for a size or a query nothing offers', () => {
+    expect(
+      admitFacetRequest({ facet: 'tag', q: 'drone', limit: 37 }),
+    ).toMatchObject({ shared: false })
+    expect(
+      admitFacetRequest({ facet: 'tag', q: 'a b c d e', limit: 20 }),
+    ).toMatchObject({ shared: false })
+    expect(
+      admitFacetRequest({ facet: 'tag', q: 'x'.repeat(129), limit: 20 }),
+    ).toMatchObject({ shared: false })
   })
 })
 

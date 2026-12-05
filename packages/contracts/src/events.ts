@@ -248,8 +248,8 @@ export const facetOptionSchema = z
 
 export type FacetOption = z.infer<typeof facetOptionSchema>
 
-const DEFAULT_FACET_LIMIT = 20
-const MAX_FACET_LIMIT = 50
+export const DEFAULT_FACET_LIMIT = 20
+export const MAX_FACET_LIMIT = 50
 
 export const facetRequestSchema = z
   .object({

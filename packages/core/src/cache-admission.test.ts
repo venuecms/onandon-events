@@ -75,7 +75,6 @@ describe('admitFilters', () => {
     expect(
       admitFilters({
         q: ' Drone ',
-        location: 'Berlin',
         mode: 'INPERSON',
         artist: 'Sote',
         tag: ['Techno'],
@@ -85,7 +84,8 @@ describe('admitFilters', () => {
       }),
     ).toEqual({
       q: 'drone',
-      location: 'berlin',
+      location: undefined,
+      city: undefined,
       mode: 'inperson',
       artist: 'sote',
       tag: ['techno'],
@@ -93,6 +93,18 @@ describe('admitFilters', () => {
       lng: 13.44,
       radius: 25,
     })
+  })
+
+  it('keys a search by its tokens, as the reader matches it', () => {
+    const drone = admitFilters({ q: 'drone' })
+    expect(admitFilters({ q: 'DRONE?' })).toEqual(drone)
+    expect(admitFilters({ q: '--drone--' })).toEqual(drone)
+    expect(admitFilters({ q: '!!!' })).toEqual(admitFilters({}))
+  })
+
+  it('shares nothing for a location, which is matched as a substring', () => {
+    expect(admitFilters({ location: 'Berghain' })).toBeNull()
+    expect(admitFilters({ q: 'drone', location: 'erghai' })).toBeNull()
   })
 
   it('refuses a coordinate off the grid', () => {
@@ -134,7 +146,7 @@ describe('admitFilters', () => {
 
   it('refuses text past the length a viewer types', () => {
     expect(admitFilters({ q: 'x'.repeat(129) })).toBeNull()
-    expect(admitFilters({ location: 'x'.repeat(129) })).toBeNull()
+    expect(admitFilters({ artist: 'x'.repeat(129) })).toBeNull()
     expect(admitFilters({ tag: ['x'.repeat(129)] })).toBeNull()
   })
 

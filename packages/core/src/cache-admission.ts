@@ -7,6 +7,7 @@ import {
   RADIUS_OPTIONS,
 } from './events/filter.ts'
 import { CACHEABLE_PAGE_SIZES, encodeCursor } from './events/page.ts'
+import { queryTokens } from './events/text.ts'
 import type { CacheablePageSize, FeedCursor } from './events/page.ts'
 import type { EventFilters } from '@onandon/events-contracts'
 
@@ -31,10 +32,17 @@ const SHAREABLE_TAGS_MAX = 1
 // keying two different searches the same.
 type FilterKey = { [K in keyof Required<EventFilters>]: EventFilters[K] }
 
-// Folded rather than refused: the store lowercases and trims every text filter
-// it matches on, so two spellings are one answer and belong under one key.
+// Folded rather than refused: the store lowercases and trims the text filters
+// it matches whole, so two spellings are one answer and belong under one key.
 function fold(value: string | undefined): string | undefined {
   return value?.trim().toLowerCase()
+}
+
+// A search reaches the reader through nothing but its tokens, so the tokens are
+// the key: every spelling that tokenizes the same is the same page.
+function foldQuery(value: string | undefined): string | undefined {
+  const tokens = value === undefined ? [] : queryTokens(value)
+  return tokens.length > 0 ? tokens.join(' ') : undefined
 }
 
 type GeoKey = Pick<FilterKey, 'lat' | 'lng' | 'radius'>
@@ -56,6 +64,10 @@ function admitGeo(f: EventFilters): GeoKey | null {
 
 export function admitFilters(f: EventFilters): FilterKey | null {
   if ((f.tag?.length ?? 0) > SHAREABLE_TAGS_MAX) return null
+  // `location` is matched as a substring, so every substring of a value the
+  // picker offers answers with the same rows under a key of its own, and no
+  // folding collapses them. Answered, never shared.
+  if (f.location !== undefined) return null
   const texts = [f.q, f.location, f.mode, f.artist, ...(f.tag ?? [])]
   if (texts.some((value) => value !== undefined && value.length > TEXT_MAX)) {
     return null
@@ -63,8 +75,8 @@ export function admitFilters(f: EventFilters): FilterKey | null {
   const geo = admitGeo(f)
   if (!geo) return null
   return {
-    q: fold(f.q),
-    location: fold(f.location),
+    q: foldQuery(f.q),
+    location: undefined,
     mode: fold(f.mode),
     artist: fold(f.artist),
     tag: f.tag?.map((tag) => tag.toLowerCase()).sort(),

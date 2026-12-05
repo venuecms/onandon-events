@@ -31,6 +31,13 @@ export type CacheType =
   | 'venueEvents'
   | 'venueNews'
 
+/** A check a caller may not have to pay for: resolved only where it decides a write. */
+export type ShareCheck = boolean | (() => Promise<boolean>)
+
+function resolveShare(check: ShareCheck): boolean | Promise<boolean> {
+  return typeof check === 'function' ? check() : check
+}
+
 // The expiry travels with the entry, so copying it into memory can't restart its clock.
 type Entry = { expiresAt: number; data: unknown }
 
@@ -129,7 +136,7 @@ async function readThrough<T>(
   fetch: () => Promise<T>,
   keep: (data: NonNullable<T>) => boolean,
   share: (data: NonNullable<T>) => boolean,
-  shared: boolean | Promise<boolean>,
+  shared: ShareCheck,
 ): Promise<T> {
   const stored = shared === false ? null : await readRemote(key)
   if (stored) {
@@ -141,7 +148,7 @@ async function readThrough<T>(
   if (Boolean(data) && keep(data as NonNullable<T>)) {
     const entry = { expiresAt: Date.now() + CACHE_TTL_SECONDS * 1000, data }
     remember(key, entry)
-    if (share(data as NonNullable<T>) && (await shared)) {
+    if (share(data as NonNullable<T>) && (await resolveShare(shared))) {
       await writeRemote(key, entry)
     }
   }
@@ -152,9 +159,9 @@ async function readThrough<T>(
 // store ingestion may fill); `share` rejects ones this instance may remember
 // but must not write where every instance reads them. `shared: false` is a key
 // outside the space we issue (cache-admission.ts): the bounded in-process layer
-// still answers and coalesces it, redis never sees it. A pending `shared` is
-// awaited only where it decides a write, so the check it stands for is off the
-// read path and overlaps the fetch on a miss.
+// still answers and coalesces it, redis never sees it. A `shared` thunk is
+// called only where it decides a write, so an answer this instance already
+// remembers pays nothing for the check behind it.
 export async function cache<T>({
   type,
   params = [],
@@ -165,7 +172,7 @@ export async function cache<T>({
 }: {
   type: CacheType
   params?: unknown[]
-  shared?: boolean | Promise<boolean>
+  shared?: ShareCheck
   fetch: () => Promise<T>
   keep?: (data: NonNullable<T>) => boolean
   share?: (data: NonNullable<T>) => boolean
@@ -228,10 +235,16 @@ async function writeIssued(key: string): Promise<boolean> {
   }
 }
 
-export async function announceIssued(params: unknown[]): Promise<void> {
+// `when` is checked after the local memo, so a cursor this instance already
+// announced costs nothing to announce again.
+export async function announceIssued(
+  params: unknown[],
+  when: ShareCheck = true,
+): Promise<void> {
   const key = issuedKey(params)
   const known = issuedLocally(key)
   if (known && (known.remote || Date.now() < known.retryAt)) return
+  if (!(await resolveShare(when))) return
   // Remembered even when the write fails: this instance did issue the cursor,
   // and only telling the others is left to retry.
   const remote = await writeIssued(key)

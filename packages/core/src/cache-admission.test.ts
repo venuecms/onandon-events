@@ -52,7 +52,8 @@ function cursorFor(uri: string): string {
 }
 
 function shared(admission: PageAdmission): Promise<boolean> {
-  return Promise.resolve(admission.shared)
+  const check = admission.shared
+  return typeof check === 'function' ? check() : Promise.resolve(check)
 }
 
 function resumeFrom(cursor: string) {
@@ -174,18 +175,21 @@ describe('admitFilters', () => {
 })
 
 describe('sharesEmptyAnswer', () => {
-  it('is the filters whose values are a set we bound', () => {
+  it('is the filters that come from a set small enough to read twice', () => {
+    expect(sharesEmptyAnswer({})).toBe(true)
     expect(sharesEmptyAnswer({ mode: 'virtual' })).toBe(true)
-    expect(sharesEmptyAnswer({ lat: 52.51, lng: 13.44, radius: 10 })).toBe(true)
     expect(sharesEmptyAnswer({ city: 'Berlin' })).toBe(true)
   })
 
-  it('is not a text filter, nor filters nothing is shared for', () => {
+  it('is not a text filter, a coordinate, or filters nothing is shared for', () => {
     expect(sharesEmptyAnswer({ q: 'drone' })).toBe(false)
     expect(sharesEmptyAnswer({ tag: ['drone'] })).toBe(false)
     expect(sharesEmptyAnswer({ artist: 'Sote' })).toBe(false)
     expect(sharesEmptyAnswer({ location: 'Berghain' })).toBe(false)
-    expect(sharesEmptyAnswer({ lat: 52.510001, lng: 13.44 })).toBe(false)
+    expect(sharesEmptyAnswer({ lat: 52.51, lng: 13.44, radius: 10 })).toBe(
+      false,
+    )
+    expect(sharesEmptyAnswer({ mode: 'onlineish' })).toBe(false)
   })
 })
 

@@ -4,6 +4,7 @@ import {
   usableGridCoords,
 } from '@onandon/events-contracts/primitives'
 import { announceIssued, wasIssued } from './cache.ts'
+import type { ShareCheck } from './cache.ts'
 import {
   DEFAULT_RADIUS_KM,
   explicitRadiusKm,
@@ -81,7 +82,7 @@ export function admitFilters(f: EventFilters): FilterKey | null {
   // picker offers answers with the same rows under a key of its own, and no
   // folding collapses them. Answered, never shared.
   if (f.location !== undefined) return null
-  const texts = [f.q, f.location, f.mode, f.artist, ...(f.tag ?? [])]
+  const texts = [f.q, f.mode, f.artist, ...(f.tag ?? [])]
   if (texts.some((value) => value !== undefined && value.length > TEXT_MAX)) {
     return null
   }
@@ -103,20 +104,22 @@ export function admitFilters(f: EventFilters): FilterKey | null {
 }
 
 // An answer with no rows earns an entry only where the filters that asked for
-// it are a bounded set: nothing tells an invented text value from a typed one,
-// so those are kept only once they matched something.
+// it come from a small set: nothing tells an invented text value from a typed
+// one, and a coordinate names one of a hundred million cells, so those wait
+// until they match something. What is left is the mode enum and no filter at
+// all, which every viewer of an empty index asks for.
 export function sharesEmptyAnswer(f: EventFilters): boolean {
   if (admitFilters(f) === null) return false
-  return !f.q && !f.artist && !f.tag
+  return !f.q && !f.artist && !f.tag && !hasGeoCoords(f)
 }
 
 export type CacheAdmission = {
   params: unknown[]
   /**
    * false for a key outside the space we issue: no entry is shared for it.
-   * Pending where a cursor has to be checked, which only a write depends on.
+   * A thunk where a cursor has to be checked, which only a write depends on.
    */
-  shared: boolean | Promise<boolean>
+  shared: ShareCheck
 }
 
 export type PageAdmission = CacheAdmission & {
@@ -153,16 +156,21 @@ function admitPage(
       issue: NOTHING_TO_ISSUE,
     }
   }
-  const shared = cursor ? wasIssued([...scope, cursor]) : true
+  // Memoized: the write and the announce both read it, and neither may pay for
+  // it twice nor pay at all where nothing is written.
+  let checked: Promise<boolean> | undefined
+  const shared: ShareCheck = cursor
+    ? () => (checked ??= wasIssued([...scope, cursor]))
+    : true
   return {
     params: [...scope, cursor],
     shared,
-    issue: async (nextCursor) => {
-      // Only a page admitted itself may admit the next: announcing from a
-      // refused one would let a forged cursor mint a chain of its own.
-      if (nextCursor === null || !(await shared)) return
-      await announceIssued([...scope, nextCursor])
-    },
+    // Only a page admitted itself may admit the next: announcing from a
+    // refused one would let a forged cursor mint a chain of its own.
+    issue: (nextCursor) =>
+      nextCursor === null
+        ? Promise.resolve()
+        : announceIssued([...scope, nextCursor], shared),
   }
 }
 

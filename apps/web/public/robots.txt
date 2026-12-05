@@ -1,0 +1,13 @@
+# A tag chip's href is built from the URL it sits on, so following chips
+# accumulates filters into an unbounded set of URLs that all serve the same
+# events. The pages carrying the content — the feed itself, and every event
+# and venue page — stay open.
+
+User-agent: *
+Disallow: /*?
+Disallow: /map
+Disallow: /saved
+Disallow: /login
+Disallow: /welcome
+Allow: /v1/
+Allow: /api/

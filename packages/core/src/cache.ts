@@ -113,9 +113,8 @@ async function readThrough<T>(
   key: string,
   fetch: () => Promise<T>,
   keep: (data: NonNullable<T>) => boolean,
-  remote: boolean,
 ): Promise<T> {
-  const stored = remote ? await readRemote(key) : null
+  const stored = await readRemote(key)
   if (stored) {
     remember(key, stored)
     return stored.data as T
@@ -125,25 +124,23 @@ async function readThrough<T>(
   if (Boolean(data) && keep(data as NonNullable<T>)) {
     const entry = { expiresAt: Date.now() + CACHE_TTL_SECONDS * 1000, data }
     remember(key, entry)
-    if (remote) await writeRemote(key, entry)
+    await writeRemote(key, entry)
   }
   return data
 }
 
 // `keep` rejects answers that must not outlive this request (e.g. an empty store
-// ingestion may fill). `remote: false` keeps high-cardinality keys out of redis.
+// ingestion may fill).
 export async function cache<T>({
   type,
   params = [],
   fetch,
   keep = () => true,
-  remote = true,
 }: {
   type: CacheType
   params?: unknown[]
   fetch: () => Promise<T>
   keep?: (data: NonNullable<T>) => boolean
-  remote?: boolean
 }): Promise<T> {
   const key = getCacheKey(type, params)
   const memory = memCache.get(key)
@@ -152,7 +149,7 @@ export async function cache<T>({
   const pending = inFlight.get(key)
   if (pending) return pending as Promise<T>
 
-  const load = readThrough(key, fetch, keep, remote).finally(() => {
+  const load = readThrough(key, fetch, keep).finally(() => {
     inFlight.delete(key)
   })
   inFlight.set(key, load)

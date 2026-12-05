@@ -1,12 +1,16 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   DEFAULT_PAGE_SIZE,
+  FEED_CLOCK_QUANTUM_MS,
   MAX_PAGE_SIZE,
+  MAX_PG_ISO_MS,
+  MIN_PG_ISO_MS,
   clampLimit,
   cursorOfFeedKey,
   decodeCursor,
   dedupeByUri,
   encodeCursor,
+  feedClockMs,
   normalizePageRequest,
 } from './page.ts'
 import type { FeedCursor } from './page.ts'
@@ -56,6 +60,18 @@ describe('cursor codec', () => {
     expect(decodeCursor(`v1|${NOW}|1|${future}|at://x`)?.bucket).toBe(0)
     expect(decodeCursor(`v1|${NOW}|1|inf|at://x`)?.bucket).toBe(0)
     expect(decodeCursor(`v1|${NOW}|2|${past}|at://x`)).toBeNull()
+  })
+
+  it('refuses a clock the readers could not render as a timestamp', () => {
+    expect(decodeCursor(`v1|1e21|0|0|at://x`)).toBeNull()
+    expect(decodeCursor(`v1|-1e21|0|0|at://x`)).toBeNull()
+    expect(decodeCursor(`v1|${Number.MAX_VALUE}|0|0|at://x`)).toBeNull()
+    expect(decodeCursor(`v1|${MAX_PG_ISO_MS}|0|0|at://x`)?.nowMs).toBe(
+      MAX_PG_ISO_MS,
+    )
+    expect(decodeCursor(`v1|${MIN_PG_ISO_MS}|0|0|at://x`)?.nowMs).toBe(
+      MIN_PG_ISO_MS,
+    )
   })
 
   it('rejects malformed cursors instead of throwing', () => {
@@ -124,11 +140,60 @@ describe('dedupeByUri', () => {
   })
 })
 
+describe('feedClockMs', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('floors to the quantum, leaving a boundary alone', () => {
+    expect(feedClockMs(NOW)).toBe(NOW)
+    expect(feedClockMs(NOW + 1)).toBe(NOW)
+    expect(feedClockMs(NOW + FEED_CLOCK_QUANTUM_MS - 1)).toBe(NOW)
+    expect(feedClockMs(NOW + FEED_CLOCK_QUANTUM_MS)).toBe(
+      NOW + FEED_CLOCK_QUANTUM_MS,
+    )
+  })
+
+  it('is idempotent, so a re-read of a minted clock cannot shift it', () => {
+    const once = feedClockMs(NOW + 97_123)
+    expect(feedClockMs(once)).toBe(once)
+  })
+
+  it('reads the wall clock when given none', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(NOW + 61_000)
+    expect(feedClockMs()).toBe(NOW)
+  })
+})
+
 describe('normalizePageRequest', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it('reads a cursor that does not decode as a first page', () => {
     const request = normalizePageRequest({ cursor: 'junk' })
     expect(request.cursor).toBeUndefined()
     expect(request.resume).toBeNull()
+  })
+
+  it('mints a first page clock on the quantum, not the wall clock', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(NOW + 83_456)
+    expect(normalizePageRequest({}).nowMs).toBe(NOW)
+  })
+
+  it('gives two sessions a quantum apart different clocks', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(NOW + FEED_CLOCK_QUANTUM_MS)
+    expect(normalizePageRequest({}).nowMs).toBe(NOW + FEED_CLOCK_QUANTUM_MS)
+  })
+
+  it('hands back the cursor clock verbatim, whatever the wall clock says', () => {
+    const cursor = cursorOfFeedKey({ t: NOW, uri: today.uri }, NOW)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(NOW + 10 * FEED_CLOCK_QUANTUM_MS)
+    expect(normalizePageRequest({ cursor }).nowMs).toBe(NOW)
   })
 
   it('keeps a real cursor and what it decodes to', () => {

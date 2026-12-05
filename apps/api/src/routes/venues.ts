@@ -126,14 +126,12 @@ export const venueEventsHandler: RouteHandler<
 > = async (c) => {
   const { did } = c.req.valid('param')
   // One clock per scroll session, read off the cursor, as on the feed.
-  const { resume, cursor, limit } = normalizePageRequest(c.req.valid('query'))
-  const now = resume?.nowMs ?? Date.now()
+  const { cursor, limit, nowMs } = normalizePageRequest(c.req.valid('query'))
   const page = await cache({
     type: 'venueEvents',
     params: [did, cursor, limit],
-    remote: !cursor,
     keep: ({ events }) => events.length > 0,
-    fetch: () => getVenueEventsPage(did, { cursor, limit }, now),
+    fetch: () => getVenueEventsPage(did, { cursor, limit }, nowMs),
   })
   // "Empty" is a claim about one DID whose first event may land any moment, so it stays dynamic.
   if (page.events.length > 0) c.var.cachePublicly()

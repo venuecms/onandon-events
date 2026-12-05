@@ -4,6 +4,7 @@ import {
   admitFilters,
   admitMapFilters,
   admitVenuePage,
+  sharesEmptyAnswer,
 } from './cache-admission.ts'
 import type { PageAdmission } from './cache-admission.ts'
 import { CACHE_TTL_SECONDS } from './cache.ts'
@@ -102,6 +103,22 @@ describe('admitFilters', () => {
     expect(admitFilters({ q: '!!!' })).toEqual(admitFilters({}))
   })
 
+  it('keys two tokens the same however they were typed', () => {
+    expect(admitFilters({ q: 'drone techno' })).toEqual(
+      admitFilters({ q: 'Techno  drone' }),
+    )
+    expect(admitFilters({ q: 'drone drone' })).toEqual(
+      admitFilters({ q: 'drone' }),
+    )
+  })
+
+  it('refuses a mode outside the enum, which matches nothing', () => {
+    expect(admitFilters({ mode: 'VIRTUAL' })).toMatchObject({
+      mode: 'virtual',
+    })
+    expect(admitFilters({ mode: 'onlineish' })).toBeNull()
+  })
+
   it('shares nothing for a location, which is matched as a substring', () => {
     expect(admitFilters({ location: 'Berghain' })).toBeNull()
     expect(admitFilters({ q: 'drone', location: 'erghai' })).toBeNull()
@@ -153,6 +170,22 @@ describe('admitFilters', () => {
   it('refuses a combination of tags, which outnumber the tags themselves', () => {
     expect(admitFilters({ tag: ['drone'] })).not.toBeNull()
     expect(admitFilters({ tag: ['drone', 'techno'] })).toBeNull()
+  })
+})
+
+describe('sharesEmptyAnswer', () => {
+  it('is the filters whose values are a set we bound', () => {
+    expect(sharesEmptyAnswer({ mode: 'virtual' })).toBe(true)
+    expect(sharesEmptyAnswer({ lat: 52.51, lng: 13.44, radius: 10 })).toBe(true)
+    expect(sharesEmptyAnswer({ city: 'Berlin' })).toBe(true)
+  })
+
+  it('is not a text filter, nor filters nothing is shared for', () => {
+    expect(sharesEmptyAnswer({ q: 'drone' })).toBe(false)
+    expect(sharesEmptyAnswer({ tag: ['drone'] })).toBe(false)
+    expect(sharesEmptyAnswer({ artist: 'Sote' })).toBe(false)
+    expect(sharesEmptyAnswer({ location: 'Berghain' })).toBe(false)
+    expect(sharesEmptyAnswer({ lat: 52.510001, lng: 13.44 })).toBe(false)
   })
 })
 

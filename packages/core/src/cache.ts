@@ -148,8 +148,9 @@ async function readThrough<T>(
 // `keep` rejects answers that must not outlive this request (e.g. an empty store
 // ingestion may fill). `shared: false` is a key outside the space we issue
 // (cache-admission.ts): the bounded in-process layer still answers and
-// coalesces it, redis never sees it. A pending `shared` is only awaited where
-// it decides a write, so the check it stands for costs a hit nothing.
+// coalesces it, redis never sees it. A pending `shared` is awaited only where
+// it decides a write, so the check it stands for is off the read path and
+// overlaps the fetch on a miss.
 export async function cache<T>({
   type,
   params = [],
@@ -251,7 +252,21 @@ export async function wasIssued(params: unknown[]): Promise<boolean> {
     }
     // The marker's own value, so a client answering a missing key with anything
     // but null cannot open the gate.
-    return (await withTimeout(read())) === ISSUED_MARKER
+    if ((await withTimeout(read())) !== ISSUED_MARKER) return false
+    // Remembered, or an instance that minted none of the cursors it is asked
+    // for reads the marker again on every page of every scroll.
+    const now = Date.now()
+    rememberIn(
+      issued,
+      key,
+      {
+        expiresAt: now + ISSUED_TTL_SECONDS * 1000,
+        remote: true,
+        retryAt: now + ANNOUNCE_RETRY_MS,
+      },
+      ISSUED_MAX_ENTRIES,
+    )
+    return true
   } catch (error) {
     console.error('[cache] issued read failed', error)
     return false

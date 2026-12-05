@@ -10,7 +10,10 @@ import {
   venueEventSchema,
 } from '@onandon/events-contracts'
 import { cache } from '@onandon/events-core/cache'
-import { admitFeedPage } from '@onandon/events-core/cache-admission'
+import {
+  admitFeedPage,
+  sharesEmptyAnswer,
+} from '@onandon/events-core/cache-admission'
 import { loadFacetOptions } from '@onandon/events-core/events/facets'
 import { ensureFresh } from '@onandon/events-core/events/jetstream'
 import { lookupEvent } from '@onandon/events-core/events/lookup'
@@ -60,11 +63,11 @@ export const eventsHandler: RouteHandler<typeof eventsRoute, ApiEnv> = async (
     type: 'feedPage',
     params: admission.params,
     shared: admission.shared,
-    // No rows, no entry: an invented filter value is a key we cannot tell from
-    // one a viewer typed, so what bounds those is that nothing matched. The
-    // cost is that a repeated empty search runs its query and the index-wide
-    // summary again, which a caller walking distinct URLs paid anyway.
-    keep: ({ events }) => events.length > 0,
+    // An empty page is worth keeping only where the filters are a set we
+    // bound; a text filter that matched nothing is a key we cannot tell from
+    // one a viewer typed, so it waits until it matches.
+    keep: ({ total, events }) =>
+      events.length > 0 || (total > 0 && sharesEmptyAnswer(filters)),
     fetch: async () => {
       await ensureFresh()
       return loadFeedPage(filters, { cursor, limit }, nowMs)

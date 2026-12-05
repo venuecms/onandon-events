@@ -1,4 +1,4 @@
-import { gridCoord } from '@onandon/events-contracts/primitives'
+import { EVENT_MODES, gridCoord } from '@onandon/events-contracts/primitives'
 import { announceIssued, wasIssued } from './cache.ts'
 import {
   DEFAULT_RADIUS_KM,
@@ -28,6 +28,8 @@ const TEXT_MAX = 128
 // outnumber the tags. A second one is answered, just not shared.
 const SHAREABLE_TAGS_MAX = 1
 
+const MODES: ReadonlySet<string> = new Set(EVENT_MODES)
+
 // Every field spelled out, so a filter added to the type fails here rather than
 // keying two different searches the same.
 type FilterKey = { [K in keyof Required<EventFilters>]: EventFilters[K] }
@@ -39,10 +41,12 @@ function fold(value: string | undefined): string | undefined {
 }
 
 // A search reaches the reader through nothing but its tokens, so the tokens are
-// the key: every spelling that tokenizes the same is the same page.
+// the key: every spelling that tokenizes the same is the same page. Sorted and
+// deduped, because the tsquery they build is an `and` of prefixes.
 function foldQuery(value: string | undefined): string | undefined {
   const tokens = value === undefined ? [] : queryTokens(value)
-  return tokens.length > 0 ? tokens.join(' ') : undefined
+  if (tokens.length === 0) return undefined
+  return [...new Set(tokens)].sort().join(' ')
 }
 
 type GeoKey = Pick<FilterKey, 'lat' | 'lng' | 'radius'>
@@ -72,18 +76,29 @@ export function admitFilters(f: EventFilters): FilterKey | null {
   if (texts.some((value) => value !== undefined && value.length > TEXT_MAX)) {
     return null
   }
+  const mode = fold(f.mode)
+  // An enum, so a value outside it matches nothing and is a key of its own.
+  if (mode !== undefined && !MODES.has(mode)) return null
   const geo = admitGeo(f)
   if (!geo) return null
   return {
     q: foldQuery(f.q),
     location: undefined,
-    mode: fold(f.mode),
+    mode,
     artist: fold(f.artist),
     tag: f.tag?.map((tag) => tag.toLowerCase()).sort(),
     // A label no read filters on, so its value never reaches the key.
     city: undefined,
     ...geo,
   }
+}
+
+// An answer with no rows earns an entry only where the filters that asked for
+// it are a bounded set: nothing tells an invented text value from a typed one,
+// so those are kept only once they matched something.
+export function sharesEmptyAnswer(f: EventFilters): boolean {
+  if (admitFilters(f) === null) return false
+  return !f.q && !f.artist && !f.tag
 }
 
 export type CacheAdmission = {

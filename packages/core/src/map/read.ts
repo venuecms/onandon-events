@@ -1,5 +1,5 @@
 import { cache } from '../cache.ts'
-import { admitMapFilters } from '../cache-admission.ts'
+import { admitMapFilters, sharesEmptyAnswer } from '../cache-admission.ts'
 import { listFollowedDids } from '../curation/curation.ts'
 import { hasActiveFilters, hasGeoCoords } from '../events/filter.ts'
 import { ensureFresh } from '../events/jetstream.ts'
@@ -59,9 +59,11 @@ export async function loadPublicMap(
     type: 'mapEvents',
     params: admission.params,
     shared: admission.shared,
-    // No pins, no entry: the filters are client-written, and nothing matching
-    // is what bounds the values no viewer will ask for twice.
-    keep: ({ pins }) => pins.length > 0,
+    // Nothing plotted is worth keeping only where the filters are a set we
+    // bound; a text filter that plotted nothing is a key we cannot tell from
+    // one a viewer typed.
+    keep: ({ pins, total }) =>
+      pins.length > 0 || (total > 0 && sharesEmptyAnswer(filters)),
     fetch: async () => {
       await ensureFresh()
       const [{ events, matched, plottable }, summary] = await Promise.all([

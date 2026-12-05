@@ -120,6 +120,13 @@ describe('a public page caches only the keys it issued', () => {
     expect(mapKeys()).toHaveLength(1)
   })
 
+  it('writes an empty answer whose filters are a set it bounds', async () => {
+    const body = await payload(await app.request('/v1/events?mode=virtual'))
+
+    expect(body.events).toEqual([])
+    expect(pageKeys()).toHaveLength(1)
+  })
+
   it('answers a page size it does not cache', async () => {
     const body = await payload(await app.request('/v1/events?limit=7'))
 

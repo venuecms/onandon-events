@@ -450,11 +450,10 @@ export async function readForYouEarlier(
       dids: followedDids,
       uris: savedCandidateUris(savedUris),
     }
-    // The first page pins Date.now() into its cursor; later pages read it back.
-    const { resume, cursor, limit } = normalizePageRequest({
+    // The first page pins the clock into its cursor; later pages read it back.
+    const { cursor, limit, nowMs } = normalizePageRequest({
       cursor: data.cursor,
     })
-    const nowMs = resume?.nowMs ?? Date.now()
     const page = await timings.track(
       'store_earlier',
       loadEarlierCardEventsInScope(scope, { cursor, limit }, nowMs),

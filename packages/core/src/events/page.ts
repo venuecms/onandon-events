@@ -16,6 +16,23 @@ type CursorKey = {
 // between pages.
 export type FeedCursor = CursorKey & { nowMs: number }
 
+// Must stay CACHE_TTL_SECONDS (cache.ts), which this module may not import: it
+// is re-exported into the client bundle. cache.test.ts holds the two in step.
+export const FEED_CLOCK_QUANTUM_MS = 120_000
+
+// Flooring the pinned clock is what makes a cursor page shareable: two scroll
+// sessions started in the same cache window address the same page instead of
+// one each. The cost is that an event keeps leading the feed for a window after
+// it starts — longer wherever a cached page outlives the window it was built in.
+export function feedClockMs(nowMs: number = Date.now()): number {
+  return Math.floor(nowMs / FEED_CLOCK_QUANTUM_MS) * FEED_CLOCK_QUANTUM_MS
+}
+
+// Tighter than Date's ±8.64e15: toISOString renders years outside 0001–9999 in
+// an expanded form Postgres rejects.
+export const MAX_PG_ISO_MS = Date.parse('9999-12-31T23:59:59.999Z')
+export const MIN_PG_ISO_MS = Date.parse('0001-01-01T00:00:00.000Z')
+
 export type FeedKey = {
   t: number
   uri: string
@@ -49,7 +66,9 @@ export function decodeCursor(
   const [version, nowRaw, bucket, t, ...uriParts] = cursor.split('|')
   if (version !== 'v1' || !uriParts.length) return null
   const nowMs = Number(nowRaw)
-  if (!Number.isFinite(nowMs)) return null
+  // The readers clamp `t`, but render the clock as it stands, so one they
+  // cannot render is refused here — the request reads as a first page.
+  if (!(nowMs >= MIN_PG_ISO_MS && nowMs <= MAX_PG_ISO_MS)) return null
   if (bucket !== '0' && bucket !== '1') return null
   const decodedT = decodeT(t)
   if (decodedT === null) return null
@@ -83,5 +102,9 @@ export function normalizePageRequest(request: {
     resume,
     cursor: resume ? request.cursor : undefined,
     limit: clampLimit(request.limit, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE),
+    // The one clock for this scroll session: read back off the cursor verbatim,
+    // or minted here. Both the bucket predicate and the cursor the page mints
+    // have to be this exact value or a page can repeat or skip.
+    nowMs: resume ? resume.nowMs : feedClockMs(),
   }
 }

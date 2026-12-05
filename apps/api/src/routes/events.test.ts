@@ -1,5 +1,9 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeTestEvent } from '@onandon/events-core/test/event'
+import {
+  FEED_CLOCK_QUANTUM_MS,
+  feedClockMs,
+} from '@onandon/events-core/events/page'
 import { usePgStore } from '@onandon/events-core/test/store-fixture'
 import { cdnPolicy, freshApp } from '../test/fresh-app.ts'
 import { PROBLEM_CONTENT_TYPE } from '../errors.ts'
@@ -125,6 +129,114 @@ describe('GET /v1/events against a populated store', () => {
     expect(next.events.map((e) => e.rkey)).toEqual(['sthlm'])
     expect(next).not.toHaveProperty('total')
     expect(next).not.toHaveProperty('modes')
+  })
+})
+
+// The quantized clock is only observable off a boundary, so the wall clock sits
+// mid-window with an event that started inside it: under the wall clock that
+// event is past, under the window's clock it is still the soonest upcoming one.
+const WINDOW = NOW
+const MID_WINDOW = WINDOW + 90_000
+
+const JUST_STARTED = makeEvent('juststarted', {
+  startsAt: new Date(WINDOW + 30_000).toISOString(),
+})
+const PAST = makeEvent('past', { startsAt: '2026-09-20T20:00:00.000Z' })
+const UNDATED = makeEvent('undated')
+
+// Upcoming ascending with undated last, then past.
+const WALK_ORDER = ['juststarted', 'berlin', 'sthlm', 'undated', 'past']
+
+describe('GET /v1/events on a quantized feed clock', () => {
+  usePgStore({ nowMs: MID_WINDOW })
+
+  beforeEach(async () => {
+    app = await freshApp()
+    const store = await import('@onandon/events-core/events/store')
+    await store.upsertEvents([BERLIN, STOCKHOLM, JUST_STARTED, PAST, UNDATED])
+  })
+
+  async function firstPageCursor(at: number): Promise<string> {
+    vi.setSystemTime(at)
+    // A fresh graph per session: the in-process layer would otherwise hand the
+    // second session the first one's page, cursor and all.
+    const response = await (await freshApp()).request('/v1/events?limit=1')
+    const body = (await response.json()) as EventsPayload
+    return body.nextCursor as string
+  }
+
+  async function walk(onPage?: () => void): Promise<string[]> {
+    const walked: string[] = []
+    let cursor: string | null = null
+    for (let i = 0; i < WALK_ORDER.length + 2; i++) {
+      const query = cursor
+        ? `/v1/events?limit=1&cursor=${encodeURIComponent(cursor)}`
+        : '/v1/events?limit=1'
+      const body = (await (await app.request(query)).json()) as EventsPayload
+      walked.push(...body.events.map((e) => e.rkey))
+      cursor = body.nextCursor
+      onPage?.()
+      if (!cursor) break
+    }
+    expect(cursor).toBeNull()
+    return walked
+  }
+
+  // Without this the fixture clock could drift onto a boundary and every walk
+  // below would pass whether the clock is quantized or not.
+  it('runs mid-window, where the wall clock and the window clock disagree', () => {
+    expect(feedClockMs(MID_WINDOW)).toBe(WINDOW)
+    expect(JUST_STARTED.startsAt).toBeDefined()
+    const startsAt = Date.parse(JUST_STARTED.startsAt as string)
+    expect(startsAt).toBeGreaterThan(WINDOW)
+    expect(startsAt).toBeLessThan(MID_WINDOW)
+  })
+
+  it('walks the whole feed across the bucket boundary without skips or repeats', async () => {
+    expect(await walk()).toEqual(WALK_ORDER)
+  })
+
+  it('walks it the same way when the wall clock leaves the window mid-scroll', async () => {
+    let elapsed = 0
+    const walked = await walk(() => {
+      elapsed += FEED_CLOCK_QUANTUM_MS
+      vi.setSystemTime(MID_WINDOW + elapsed)
+    })
+
+    expect(walked).toEqual(WALK_ORDER)
+  })
+
+  it('mints one cursor for every session in a window, and a new one in the next', async () => {
+    const early = await firstPageCursor(WINDOW + 10_000)
+    const late = await firstPageCursor(WINDOW + 110_000)
+    const nextWindow = await firstPageCursor(WINDOW + FEED_CLOCK_QUANTUM_MS)
+
+    expect(late).toBe(early)
+    expect(nextWindow).not.toBe(early)
+  })
+
+  it('answers a cursor whose clock is past any renderable date as a first page', async () => {
+    const response = await app.request(
+      `/v1/events?cursor=${encodeURIComponent('v1|1e21|0|0|at://junk')}`,
+    )
+
+    expect(response.status).toBe(200)
+    const body = (await response.json()) as EventsPayload
+    expect(body.events.map((e) => e.rkey)).toEqual(WALK_ORDER)
+    expect(body.total).toBe(WALK_ORDER.length)
+  })
+
+  it('holds a cursor page at the edge', async () => {
+    const first = (await (
+      await app.request('/v1/events?limit=1')
+    ).json()) as EventsPayload
+
+    const next = await app.request(
+      `/v1/events?limit=1&cursor=${encodeURIComponent(first.nextCursor as string)}`,
+    )
+
+    expect(((await next.json()) as EventsPayload).events).toHaveLength(1)
+    expect(cdnPolicy(next)).toContain('s-maxage')
   })
 })
 

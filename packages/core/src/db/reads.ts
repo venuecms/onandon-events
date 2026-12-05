@@ -10,6 +10,8 @@ import { geoCoveringCells } from '../events/geo.ts'
 import {
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
+  MAX_PG_ISO_MS,
+  MIN_PG_ISO_MS,
   clampLimit,
   cursorOfFeedKey,
   decodeCursor,
@@ -270,11 +272,8 @@ function whereSql(clauses: string[]): string {
   return clauses.length ? `where ${clauses.join('\n  and ')}` : ''
 }
 
-// Tighter than Date's ±8.64e15: toISOString renders years outside 0001–9999 in
-// an expanded form Postgres rejects, so a hand-crafted cursor clamps instead.
-const MAX_PG_ISO_MS = Date.parse('9999-12-31T23:59:59.999Z')
-const MIN_PG_ISO_MS = Date.parse('0001-01-01T00:00:00.000Z')
-
+// A hand-crafted cursor clamps rather than being refused: an out-of-range sort
+// key still names one end of the feed.
 function cursorTs(t: number): string {
   if (t > MAX_PG_ISO_MS) return 'infinity'
   if (t < MIN_PG_ISO_MS) return '-infinity'

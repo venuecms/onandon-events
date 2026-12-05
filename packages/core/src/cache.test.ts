@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CACHE_TTL_SECONDS, cache } from './cache.ts'
+import { FEED_CLOCK_QUANTUM_MS } from './events/page.ts'
 
 const redis = vi.hoisted(() => ({
   client: null as null | {
@@ -47,6 +48,13 @@ afterEach(() => {
 })
 
 describe('cache', () => {
+  // Deliberately the same number, not merely compatible: raising one without
+  // the other either rotates cursor page keys faster than their entries live or
+  // lengthens how long a started event keeps leading the feed.
+  it('is the window the feed clock quantizes to', () => {
+    expect(FEED_CLOCK_QUANTUM_MS).toBe(CACHE_TTL_SECONDS * 1000)
+  })
+
   it('serves a repeat read without fetching and expires after the TTL', async () => {
     vi.useFakeTimers()
     const params = uniqueParams()
@@ -152,18 +160,6 @@ describe('cache', () => {
     await cache({ type: 'feedPage', params: emptyParams, fetch: empty, keep })
     await cache({ type: 'feedPage', params: emptyParams, fetch: empty, keep })
     expect(empty).toHaveBeenCalledTimes(2)
-    expect(client.set).not.toHaveBeenCalled()
-  })
-
-  it('keeps an answer out of redis when told to, but still in memory', async () => {
-    const { client } = fakeRedis()
-    redis.client = client
-    const params = uniqueParams()
-    const fetch = vi.fn(() => Promise.resolve({ value: 1 }))
-    await cache({ type: 'feedPage', params, fetch, remote: false })
-    await cache({ type: 'feedPage', params, fetch, remote: false })
-    expect(fetch).toHaveBeenCalledTimes(1)
-    expect(client.get).not.toHaveBeenCalled()
     expect(client.set).not.toHaveBeenCalled()
   })
 

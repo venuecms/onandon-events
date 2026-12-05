@@ -49,21 +49,22 @@ export const eventsHandler: RouteHandler<typeof eventsRoute, ApiEnv> = async (
     limit: rawLimit,
     ...filters
   } = c.req.valid('query')
-  const { resume, cursor, limit } = normalizePageRequest({
+  // One clock per scroll session, frozen into the cursor, so an event starting mid-session can't flip buckets between pages.
+  const { cursor, limit, nowMs } = normalizePageRequest({
     cursor: rawCursor,
     limit: rawLimit,
   })
-  // One clock per scroll session, frozen into the cursor, so an event starting mid-session can't flip buckets between pages.
-  const now = resume?.nowMs ?? Date.now()
   const page = await cache({
     type: 'feedPage',
     params: [filters, cursor, limit],
-    // Only first pages reach redis: later pages have a key per scroll position and clock.
-    remote: !cursor,
+    // The cursor is client-written, so it enlarges a key space the filters
+    // already left open (a jittered `lat` caches a full page under a fresh key
+    // too). Nothing bounds the distinct keys; the entry cap and the TTL bound
+    // what they cost. Closing it means admitting only keys we issued.
     keep: ({ total, events }) => total > 0 || events.length > 0,
     fetch: async () => {
       await ensureFresh()
-      return loadFeedPage(filters, { cursor, limit }, now)
+      return loadFeedPage(filters, { cursor, limit }, nowMs)
     },
   })
   // An empty store may be seconds from ingestion, so only a populated one caches; an empty *result* against it is real.

@@ -197,8 +197,10 @@ export function parseRegion(value: unknown): SavedRegion | null {
   }
   if (typeof lat !== 'number' || !Number.isFinite(lat)) return null
   if (typeof lng !== 'number' || !Number.isFinite(lng)) return null
-  if (!usableCoords(lat, lng)) return null
+  // Gated on the gridded pair, not the one given: a point half a cell from the
+  // null island lands on the 0,0 the readers take for "no coordinates".
   const region: SavedRegion = { lat: gridCoord(lat), lng: gridCoord(lng) }
+  if (!usableCoords(region.lat, region.lng)) return null
   if (typeof city === 'string') {
     const cleaned = cleanParam(city)
     if (cleaned) region.city = cleaned

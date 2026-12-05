@@ -181,6 +181,11 @@ export async function cache<T>({
 // page of its own under a key no viewer asks for twice. Only the cursors our
 // own answers handed out are admitted: a first page needs none, and each page
 // announces the cursor it mints for the next.
+//
+// A marker outlives the entry that minted it, because a cursor does: the page
+// handing it out can be served until its own entry expires, and the viewer
+// reading that page takes longer still to ask for the next one.
+const ISSUED_TTL_SECONDS = CACHE_TTL_SECONDS * 2
 // `remote` is whether the other instances were told, so a failed write is
 // retried rather than remembered as done — but not on every request, or a
 // redis that is slow rather than gone puts its timeout in front of each page.
@@ -206,7 +211,7 @@ async function writeIssued(key: string): Promise<boolean> {
     const write = async () => {
       const redis = await getCacheRedisClient()
       if (!redis) return false
-      await redis.set(key, ISSUED_MARKER, { EX: CACHE_TTL_SECONDS })
+      await redis.set(key, ISSUED_MARKER, { EX: ISSUED_TTL_SECONDS })
       return true
     }
     return await withTimeout(write())
@@ -228,7 +233,7 @@ export async function announceIssued(params: unknown[]): Promise<void> {
     issued,
     key,
     {
-      expiresAt: now + CACHE_TTL_SECONDS * 1000,
+      expiresAt: now + ISSUED_TTL_SECONDS * 1000,
       remote,
       retryAt: now + ANNOUNCE_RETRY_MS,
     },

@@ -6,6 +6,7 @@ import {
   admitVenuePage,
 } from './cache-admission.ts'
 import type { PageAdmission } from './cache-admission.ts'
+import { CACHE_TTL_SECONDS } from './cache.ts'
 import { DEFAULT_RADIUS_KM } from './events/filter.ts'
 import {
   cursorOfFeedKey,
@@ -246,10 +247,12 @@ describe('admitFeedPage', () => {
     expect([...values.keys()]).toEqual([
       expect.stringMatching(/^test:cache:v\d+:issued:/),
     ])
+    // Longer than an entry lives: the page handing the cursor out outlives its
+    // own entry, and the viewer reading it takes longer again.
     expect(client.set).toHaveBeenCalledWith(
       expect.stringMatching(/^test:cache:v\d+:issued:/),
       '1',
-      { EX: 120 },
+      { EX: CACHE_TTL_SECONDS * 2 },
     )
   })
 

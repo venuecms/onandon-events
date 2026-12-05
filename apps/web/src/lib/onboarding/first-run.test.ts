@@ -296,6 +296,14 @@ describe('coordinate rounding', () => {
       lng: 13.4,
     })
   })
+
+  it('refuses a coordinate that grids onto the 0,0 sentinel', () => {
+    expect(parseRegion({ lat: 0.004, lng: -0.002 })).toBeNull()
+    expect(parseRegion({ lat: 0.02, lng: -0.002 })).toEqual({
+      lat: 0.02,
+      lng: 0,
+    })
+  })
 })
 
 describe('railRegion', () => {

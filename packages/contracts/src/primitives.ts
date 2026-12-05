@@ -94,6 +94,12 @@ export function usableCoords(lat: number, lng: number): boolean {
   return !(lat === 0 && lng === 0)
 }
 
+// What a stored pick is gated on, since storing snaps it: a point half a cell
+// from the null island becomes the 0,0 the readers take for "no coordinates".
+export function usableGridCoords(lat: number, lng: number): boolean {
+  return usableCoords(gridCoord(lat), gridCoord(lng))
+}
+
 // Pattern source, since the pg reader embeds it in a POSIX `~` match; digit
 // counts are bounded so every accepted string casts to float8 without overflow.
 export const FINITE_NUMBER_RE = String.raw`^[ \t]*[+-]?([0-9]{1,60}(\.[0-9]{0,60})?|\.[0-9]{1,60})([eE][+-]?[0-9]{1,2})?[ \t]*$`
@@ -197,10 +203,8 @@ export function parseRegion(value: unknown): SavedRegion | null {
   }
   if (typeof lat !== 'number' || !Number.isFinite(lat)) return null
   if (typeof lng !== 'number' || !Number.isFinite(lng)) return null
-  // Gated on the gridded pair, not the one given: a point half a cell from the
-  // null island lands on the 0,0 the readers take for "no coordinates".
+  if (!usableGridCoords(lat, lng)) return null
   const region: SavedRegion = { lat: gridCoord(lat), lng: gridCoord(lng) }
-  if (!usableCoords(region.lat, region.lng)) return null
   if (typeof city === 'string') {
     const cleaned = cleanParam(city)
     if (cleaned) region.city = cleaned

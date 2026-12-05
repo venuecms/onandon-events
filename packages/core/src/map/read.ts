@@ -59,7 +59,9 @@ export async function loadPublicMap(
     type: 'mapEvents',
     params: admission.params,
     shared: admission.shared,
-    keep: ({ total }) => total > 0,
+    // No pins, no entry: the filters are client-written, and nothing matching
+    // is what bounds the values no viewer will ask for twice.
+    keep: ({ pins }) => pins.length > 0,
     fetch: async () => {
       await ensureFresh()
       const [{ events, matched, plottable }, summary] = await Promise.all([

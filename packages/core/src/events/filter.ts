@@ -22,6 +22,7 @@ export {
   gridCoord,
   tagParam,
   usableCoords,
+  usableGridCoords,
 } from '@onandon/events-contracts/primitives'
 
 // Nothing persists the default, so changing it changes every viewer's feed.

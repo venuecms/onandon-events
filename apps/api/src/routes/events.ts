@@ -60,7 +60,10 @@ export const eventsHandler: RouteHandler<typeof eventsRoute, ApiEnv> = async (
     type: 'feedPage',
     params: admission.params,
     shared: admission.shared,
-    keep: ({ total, events }) => total > 0 || events.length > 0,
+    // No rows, no entry: an invented filter value is a key we cannot tell
+    // from one a viewer typed, so what bounds those is that nothing matched.
+    // A popular empty search costs a row-less index scan per read instead.
+    keep: ({ events }) => events.length > 0,
     fetch: async () => {
       await ensureFresh()
       return loadFeedPage(filters, { cursor, limit }, nowMs)

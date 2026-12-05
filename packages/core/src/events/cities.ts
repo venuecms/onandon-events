@@ -1,4 +1,4 @@
-import { cityKey, facetValueMatches, usableCoords } from './filter.ts'
+import { cityKey, facetValueMatches, usableGridCoords } from './filter.ts'
 import type { FacetOption } from './filter.ts'
 
 export type DefaultCity = { value: string; lat: number; lng: number }
@@ -51,7 +51,7 @@ export function cityOptionsForQuery(
     // collectCities averages coordinates, so a locality can land on 0,0 or off
     // the globe; the store's parse gate refuses both.
     if (o.lat === undefined || o.lng === undefined) return false
-    if (!usableCoords(o.lat, o.lng)) return false
+    if (!usableGridCoords(o.lat, o.lng)) return false
     const key = cityKey(o.value)
     if (listed.has(key)) return false
     listed.add(key)

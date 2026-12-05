@@ -33,7 +33,7 @@ import {
   explicitRadiusKm,
   geoFilterPatch,
   toUrlFilters,
-  usableCoords,
+  usableGridCoords,
 } from '#/lib/events/filter'
 import {
   locationSelectionOfRegion,
@@ -193,7 +193,7 @@ export function CityFilter({ signedIn }: { signedIn: boolean }) {
     // usableCoords gate, so an option minted from 0,0 cannot tick and then fail to persist.
     const { city, lat, lng } = effective
     if (!city || lat === undefined || lng === undefined) return listed
-    if (!usableCoords(lat, lng)) return listed
+    if (!usableGridCoords(lat, lng)) return listed
     if (listed.some((o) => cityKey(o.value) === cityKey(city))) return listed
     return [{ value: city, count: 0, lat, lng }, ...listed]
   }, [fetched, typed, effective])

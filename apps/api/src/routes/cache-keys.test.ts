@@ -45,8 +45,16 @@ const EVENTS = Array.from({ length: PREVIEW_PAGE_SIZE + 2 }, (_, i) =>
 const NEARBY = '?lat=52.51&lng=13.44&radius=10'
 const JITTERED = '?lat=52.510001&lng=13.4400001&radius=10'
 
+function keysOfType(type: string): string[] {
+  return [...redis.entries.keys()].filter((key) => key.includes(`:${type}:`))
+}
+
 function pageKeys(): string[] {
-  return [...redis.entries.keys()].filter((key) => key.includes(':feedPage:'))
+  return keysOfType('feedPage')
+}
+
+function mapKeys(): string[] {
+  return keysOfType('mapEvents')
 }
 
 async function payload(response: Response): Promise<EventsPayload> {
@@ -91,6 +99,25 @@ describe('a public page caches only the keys it issued', () => {
 
     expect(jittered).toEqual(gridded)
     expect(pageKeys()).toEqual(issued)
+  })
+
+  it('writes no entry for a filter value that matched nothing', async () => {
+    const body = await payload(
+      await app.request('/v1/events?tag=zzz-no-such-tag'),
+    )
+
+    expect(body.events).toEqual([])
+    expect(body.total).toBe(EVENTS.length)
+    expect(pageKeys()).toEqual([])
+  })
+
+  it('writes no map entry for filters that plotted nothing', async () => {
+    const response = await app.request('/v1/map/events?tag=zzz-no-such-tag')
+
+    expect(response.status).toBe(200)
+    expect(((await response.json()) as { pins: unknown[] }).pins).toEqual([])
+    // The index-wide summary is a key of its own, and the only one admitted here.
+    expect(mapKeys()).toHaveLength(1)
   })
 
   it('answers a page size it does not cache', async () => {

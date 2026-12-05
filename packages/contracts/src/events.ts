@@ -16,6 +16,7 @@ import {
   cleanParam,
   cleanStr,
   clampLimit,
+  GEO_GRID_DEG,
   isBase64,
   isRecord,
   normalizeEventTags,
@@ -151,6 +152,9 @@ export const cardEventSchema = venueEventSchema
 
 export type CardEvent = z.infer<typeof cardEventSchema>
 
+// Read values, not request values: the pair is snapped before it is searched.
+const GRID_NOTE = `Snapped to a ${GEO_GRID_DEG}° grid (~1km) before the search runs, so a page can be shared by everyone asking about the same place.`
+
 export const eventFiltersSchema = z
   .object({
     q: z.string().optional(),
@@ -161,8 +165,8 @@ export const eventFiltersSchema = z
     artist: z.string().optional(),
     // Numbers, not strings: the router JSON round-trips search params, so a
     // string here becomes `?lat="52.5"`.
-    lat: z.number().optional(),
-    lng: z.number().optional(),
+    lat: z.number().optional().meta({ description: GRID_NOTE }),
+    lng: z.number().optional().meta({ description: GRID_NOTE }),
     radius: z.number().optional(),
     // Display-only: the geo filter reads lat/lng.
     city: z.string().optional(),

@@ -101,10 +101,10 @@ describe('interests', () => {
 describe('region', () => {
   it('round-trips through storage', () => {
     const storage = fakeStorage()
-    saveRegion({ lat: 52.52, lng: 13.405, city: 'Berlin' }, storage)
+    saveRegion({ lat: 52.52, lng: 13.41, city: 'Berlin' }, storage)
     expect(readRegion(storage)).toEqual({
       lat: 52.52,
-      lng: 13.405,
+      lng: 13.41,
       city: 'Berlin',
     })
   })
@@ -271,11 +271,11 @@ describe('readWelcomeGate', () => {
       interests: [],
     })
     markOnboarded(storage)
-    saveRegion({ lat: 52.52, lng: 13.405 }, storage)
+    saveRegion({ lat: 52.52, lng: 13.41 }, storage)
     saveInterests(['jazz'], storage)
     expect(readWelcomeGate(storage)).toEqual({
       onboarded: true,
-      region: { lat: 52.52, lng: 13.405 },
+      region: { lat: 52.52, lng: 13.41 },
       interests: ['jazz'],
     })
   })
@@ -290,10 +290,10 @@ describe('readWelcomeGate', () => {
 })
 
 describe('coordinate rounding', () => {
-  it('stores regions at URL precision so copies compare equal', () => {
+  it('stores regions on the grid the readers filter by', () => {
     expect(parseRegion({ lat: 52.520008, lng: 13.404954 })).toEqual({
       lat: 52.52,
-      lng: 13.405,
+      lng: 13.4,
     })
   })
 })

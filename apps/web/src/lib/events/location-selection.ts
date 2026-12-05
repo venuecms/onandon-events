@@ -3,7 +3,11 @@
 // overridden; an absent entry means the viewer never chose. A cookie, not
 // localStorage, because feed loaders run on both sides of SSR.
 
-import { explicitRadiusKm, geoFilterPatch } from '#/lib/events/filter'
+import {
+  explicitRadiusKm,
+  geoFilterPatch,
+  gridCoord,
+} from '#/lib/events/filter'
 import { parseRegion } from '#/lib/onboarding/first-run'
 // Aliased: the analytics wiring guard matches `<EventFilters\s`.
 import type { EventFilters as Filters } from '#/lib/events/types'
@@ -195,7 +199,14 @@ export function saveLocationRadius(
 ): void {
   const selection = readLocationSelection(jar)
   if (selection === null || selection.kind === 'anywhere') return
-  if (selection.lat !== at.lat || selection.lng !== at.lng) return
+  if (at.lat === undefined || at.lng === undefined) return
+  // The stored copy is on the grid, where a caller's coordinates need not be.
+  if (
+    selection.lat !== gridCoord(at.lat) ||
+    selection.lng !== gridCoord(at.lng)
+  ) {
+    return
+  }
   saveLocationSelection({ ...selection, radiusKm }, jar)
 }
 

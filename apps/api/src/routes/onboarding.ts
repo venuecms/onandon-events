@@ -3,7 +3,6 @@ import {
   emptyInputSchema,
   followSuggestionsDataSchema,
   followSuggestionsQueryInputSchema,
-  gridCoord,
   onboardingCatalogSchema,
   regionFromQuery,
 } from '@onandon/events-contracts'
@@ -76,11 +75,7 @@ export const followSuggestionsHandler: RouteHandler<
   ApiEnv
 > = async (c) => {
   const region = regionFromQuery(c.req.valid('query'))
-  // Gridded before the read, not after: the ranking is cached under this point,
-  // and an ungridded one is a list of its own per jittered metre.
-  const near = region
-    ? { lat: gridCoord(region.lat), lng: gridCoord(region.lng) }
-    : null
+  const near = region ? { lat: region.lat, lng: region.lng } : null
   try {
     const candidates = await cache({
       type: 'followCandidates',

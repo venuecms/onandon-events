@@ -73,15 +73,15 @@ export function tagParam(value: unknown): string[] | undefined {
   return out.length > 0 ? out : undefined
 }
 
-// Fixed precision, so a stored city pick compares equal to the list's.
+// Four decimals, ~11m: the precision a map link and a pin key carry.
 export function coordParam(n: number): number {
   return Number(n.toFixed(4))
 }
 
 // Public reads are cached under a key built from their filters, so a coordinate
 // has to name a cell another viewer will ask for rather than a point only this
-// request will. 0.01° is ~1.1km of latitude, inside the 10km smallest radius
-// the picker offers, and a tenth of the default.
+// request will. 0.01° is ~1.1km of latitude: a tenth of the 10km radius the
+// picker offers at its narrowest, and nothing at the 100km default.
 export const GEO_GRID_DEG = 0.01
 
 export function gridCoord(n: number): number {
@@ -198,7 +198,7 @@ export function parseRegion(value: unknown): SavedRegion | null {
   if (typeof lat !== 'number' || !Number.isFinite(lat)) return null
   if (typeof lng !== 'number' || !Number.isFinite(lng)) return null
   if (!usableCoords(lat, lng)) return null
-  const region: SavedRegion = { lat: coordParam(lat), lng: coordParam(lng) }
+  const region: SavedRegion = { lat: gridCoord(lat), lng: gridCoord(lng) }
   if (typeof city === 'string') {
     const cleaned = cleanParam(city)
     if (cleaned) region.city = cleaned

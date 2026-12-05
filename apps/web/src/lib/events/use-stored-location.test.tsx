@@ -35,8 +35,8 @@ type ActGlobal = typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
 
 const STOCKHOLM = {
   kind: 'city',
-  lat: 59.3293,
-  lng: 18.0686,
+  lat: 59.33,
+  lng: 18.07,
   city: 'Stockholm',
 } as const
 
@@ -84,8 +84,8 @@ describe('useLocatedFilters', () => {
     expect(container.textContent).toBe('Stockholm')
     expect(renders.at(-1)).toEqual({
       q: 'drone',
-      lat: 59.3293,
-      lng: 18.0686,
+      lat: 59.33,
+      lng: 18.07,
       city: 'Stockholm',
       radius: 100,
     })
@@ -97,7 +97,7 @@ describe('useLocatedFilters', () => {
 
     act(() => saveLocationSelection(STOCKHOLM))
     expect(container.textContent).toBe('Stockholm')
-    expect(renders.at(-1)?.lat).toBe(59.3293)
+    expect(renders.at(-1)?.lat).toBe(59.33)
 
     act(() => saveLocationSelection({ kind: 'anywhere' }))
     expect(container.textContent).toBe('Anywhere')
@@ -200,7 +200,7 @@ describe('where the cookie does not stick', () => {
     expect(container.textContent).toBe('Anywhere')
     act(() => saveLocationSelection(STOCKHOLM))
     expect(container.textContent).toBe('Stockholm')
-    expect(renders.at(-1)?.lat).toBe(59.3293)
+    expect(renders.at(-1)?.lat).toBe(59.33)
     act(() => saveLocationSelection({ kind: 'anywhere' }))
     expect(container.textContent).toBe('Anywhere')
     expect(renders.at(-1)).toEqual({ q: 'drone' })

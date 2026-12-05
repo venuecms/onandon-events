@@ -6,7 +6,7 @@ import {
   resolveFilters,
   searchSignature,
 } from './filter-tracking'
-import { toEventFilters } from '#/lib/events/filter'
+import { geoFilterPatch, toEventFilters } from '#/lib/events/filter'
 import type { FilterIntent, FilterTracking } from './filter-tracking'
 import type { EventFilters } from '#/lib/events/types'
 
@@ -210,6 +210,12 @@ describe('intentLanded', () => {
         { radius: 25, lat: 52.5, lng: 13.4 },
       ),
     ).toBe(true)
+  })
+
+  it('lands a geolocation pick, whose coordinates arrive off the grid', () => {
+    const patch = geoFilterPatch(59.3329123, 18.0686987)
+
+    expect(intentLanded({ kind: 'patch', patch }, { ...patch })).toBe(true)
   })
 
   it('treats a patch that clears a filter as landed once it is gone', () => {

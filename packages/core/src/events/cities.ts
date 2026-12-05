@@ -4,19 +4,20 @@ import type { FacetOption } from './filter.ts'
 export type DefaultCity = { value: string; lat: number; lng: number }
 
 // Coordinates are fixed, not averaged over events, so a pick always lands on
-// the same point, even for a city with no events yet.
+// the same point, even for a city with no events yet — and on the grid the
+// readers filter by, so picking one asks for the cell a pick already filled.
 export const DEFAULT_CITIES: readonly DefaultCity[] = [
-  { value: 'Los Angeles', lat: 34.0522, lng: -118.2437 },
-  { value: 'New York', lat: 40.7128, lng: -74.006 },
-  { value: 'Chicago', lat: 41.8781, lng: -87.6298 },
-  { value: 'Austin', lat: 30.2672, lng: -97.7431 },
-  { value: 'Stockholm', lat: 59.3293, lng: 18.0686 },
-  { value: 'Oslo', lat: 59.9139, lng: 10.7522 },
-  { value: 'Copenhagen', lat: 55.6761, lng: 12.5683 },
-  { value: 'Malmö', lat: 55.605, lng: 13.0038 },
-  { value: 'Berlin', lat: 52.52, lng: 13.405 },
-  { value: 'London', lat: 51.5072, lng: -0.1276 },
-  { value: 'San Francisco', lat: 37.7749, lng: -122.4194 },
+  { value: 'Los Angeles', lat: 34.05, lng: -118.24 },
+  { value: 'New York', lat: 40.71, lng: -74.01 },
+  { value: 'Chicago', lat: 41.88, lng: -87.63 },
+  { value: 'Austin', lat: 30.27, lng: -97.74 },
+  { value: 'Stockholm', lat: 59.33, lng: 18.07 },
+  { value: 'Oslo', lat: 59.91, lng: 10.75 },
+  { value: 'Copenhagen', lat: 55.68, lng: 12.57 },
+  { value: 'Malmö', lat: 55.61, lng: 13 },
+  { value: 'Berlin', lat: 52.52, lng: 13.41 },
+  { value: 'London', lat: 51.51, lng: -0.13 },
+  { value: 'San Francisco', lat: 37.77, lng: -122.42 },
 ]
 
 export const CITY_PICKER_LIMIT = 20

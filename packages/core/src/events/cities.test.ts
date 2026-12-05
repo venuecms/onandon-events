@@ -5,7 +5,7 @@ import {
   cityOptionsForQuery,
   defaultCityOptions,
 } from './cities.ts'
-import { coordParam, usableCoords } from './filter.ts'
+import { gridCoord, usableCoords } from './filter.ts'
 
 describe('DEFAULT_CITIES', () => {
   it('is the curated list, in the order it is offered', () => {
@@ -29,11 +29,11 @@ describe('DEFAULT_CITIES', () => {
     expect(new Set(keys).size).toBe(keys.length)
   })
 
-  it('carries coordinates the geo filter can use', () => {
+  it('carries coordinates the geo filter can use, on its grid', () => {
     for (const city of DEFAULT_CITIES) {
       expect(usableCoords(city.lat, city.lng)).toBe(true)
-      expect(coordParam(city.lat)).toBe(city.lat)
-      expect(coordParam(city.lng)).toBe(city.lng)
+      expect(gridCoord(city.lat)).toBe(city.lat)
+      expect(gridCoord(city.lng)).toBe(city.lng)
     }
   })
 
@@ -161,7 +161,7 @@ describe('cityOptionsForQuery', () => {
       value: 'Berlin',
       count: 0,
       lat: 52.52,
-      lng: 13.405,
+      lng: 13.41,
     })
   })
 
@@ -172,8 +172,8 @@ describe('cityOptionsForQuery', () => {
     expect(options[0]).toEqual({
       value: 'Malmö',
       count: 0,
-      lat: 55.605,
-      lng: 13.0038,
+      lat: 55.61,
+      lng: 13,
     })
   })
 

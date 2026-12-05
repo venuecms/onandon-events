@@ -113,6 +113,11 @@ describe('admitFilters', () => {
     )
   })
 
+  it('refuses a search of more tokens than a viewer types', () => {
+    expect(admitFilters({ q: 'one two three four' })).not.toBeNull()
+    expect(admitFilters({ q: 'one two three four five' })).toBeNull()
+  })
+
   it('refuses a mode outside the enum, which matches nothing', () => {
     expect(admitFilters({ mode: 'VIRTUAL' })).toMatchObject({
       mode: 'virtual',

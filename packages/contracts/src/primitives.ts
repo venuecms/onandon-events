@@ -94,10 +94,11 @@ export function usableCoords(lat: number, lng: number): boolean {
   return !(lat === 0 && lng === 0)
 }
 
-// What a stored pick is gated on, since storing snaps it: a point half a cell
-// from the null island becomes the 0,0 the readers take for "no coordinates".
+// Usable as given and still usable once snapped, since storing snaps it: a
+// point half a cell from the null island becomes the 0,0 the readers take for
+// "no coordinates".
 export function usableGridCoords(lat: number, lng: number): boolean {
-  return usableCoords(gridCoord(lat), gridCoord(lng))
+  return usableCoords(lat, lng) && usableCoords(gridCoord(lat), gridCoord(lng))
 }
 
 // Pattern source, since the pg reader embeds it in a POSIX `~` match; digit

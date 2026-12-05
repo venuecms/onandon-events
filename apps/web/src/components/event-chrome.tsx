@@ -81,6 +81,9 @@ export function TagChipLink({
       search={(prev: { tag?: string[] }) => ({
         tag: toggleTag(prev.tag, tag),
       })}
+      // The href is built from the URL this chip sits on, so the space a
+      // crawler reaches by following chips has no bound.
+      rel="nofollow"
       className={cn(
         'relative rounded-chip px-1.5 py-0.5 text-[11px] font-normal wrap-anywhere transition hover:opacity-80',
         tagChipClass(tag),

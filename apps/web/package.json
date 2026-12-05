@@ -13,6 +13,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "generate-pwa": "node scripts/generate-pwa.ts",
+    "generate-robots": "node scripts/generate-robots.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

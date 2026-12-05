@@ -40,4 +40,9 @@ describe('interest chips', () => {
     const html = renderToStaticMarkup(<TagChipLink tag="techno" />)
     expect(classes(html)).not.toContain('cursor-')
   })
+
+  it('tells a crawler not to follow the chip', () => {
+    const html = renderToStaticMarkup(<TagChipLink tag="techno" />)
+    expect(html).toContain('rel="nofollow"')
+  })
 })

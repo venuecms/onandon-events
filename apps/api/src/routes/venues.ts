@@ -130,7 +130,7 @@ export const venueEventsHandler: RouteHandler<
   const { cursor, limit, nowMs, resume } = normalizePageRequest(
     c.req.valid('query'),
   )
-  const admission = await admitVenuePage(did, limit, resume)
+  const admission = admitVenuePage(did, limit, resume)
   const page = await cache({
     type: 'venueEvents',
     params: admission.params,

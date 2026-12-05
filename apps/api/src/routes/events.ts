@@ -55,7 +55,7 @@ export const eventsHandler: RouteHandler<typeof eventsRoute, ApiEnv> = async (
     cursor: rawCursor,
     limit: rawLimit,
   })
-  const admission = await admitFeedPage(filters, limit, resume)
+  const admission = admitFeedPage(filters, limit, resume)
   const page = await cache({
     type: 'feedPage',
     params: admission.params,

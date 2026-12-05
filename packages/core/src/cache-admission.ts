@@ -74,8 +74,11 @@ export function admitFilters(f: EventFilters): FilterKey | null {
 
 export type CacheAdmission = {
   params: unknown[]
-  /** false for a key outside the space we issue: no entry is shared for it. */
-  shared: boolean
+  /**
+   * false for a key outside the space we issue: no entry is shared for it.
+   * Pending where a cursor has to be checked, which only a write depends on.
+   */
+  shared: boolean | Promise<boolean>
 }
 
 export type PageAdmission = CacheAdmission & {
@@ -96,27 +99,32 @@ function admitLimit(limit: number): CacheablePageSize | null {
 
 const NOTHING_TO_ISSUE = () => Promise.resolve()
 
-async function admitPage(
+function admitPage(
   scope: unknown[] | null,
   unshared: unknown[],
   resume: FeedCursor | null,
-): Promise<PageAdmission> {
+): PageAdmission {
   // The canonical form, not the string as it arrived: a cursor addresses the
   // page its decoded key names, so a re-spelling of one we issued is not a new
   // page and must not key as one.
   const cursor = resume ? encodeCursor(resume) : null
-  const alone = {
-    params: [...unshared, cursor],
-    shared: false,
-    issue: NOTHING_TO_ISSUE,
+  if (!scope) {
+    return {
+      params: [...unshared, cursor],
+      shared: false,
+      issue: NOTHING_TO_ISSUE,
+    }
   }
-  if (!scope) return alone
-  if (cursor && !(await wasIssued([...scope, cursor]))) return alone
+  const shared = cursor ? wasIssued([...scope, cursor]) : true
   return {
     params: [...scope, cursor],
-    shared: true,
-    issue: (next) =>
-      next ? announceIssued([...scope, next]) : Promise.resolve(),
+    shared,
+    issue: async (nextCursor) => {
+      // Only a page admitted itself may admit the next: announcing from a
+      // refused one would let a forged cursor mint a chain of its own.
+      if (nextCursor === null || !(await shared)) return
+      await announceIssued([...scope, nextCursor])
+    },
   }
 }
 
@@ -124,7 +132,7 @@ export function admitFeedPage(
   filters: EventFilters,
   limit: number,
   resume: FeedCursor | null,
-): Promise<PageAdmission> {
+): PageAdmission {
   const admitted = admitFilters(filters)
   const size = admitLimit(limit)
   return admitPage(
@@ -138,7 +146,7 @@ export function admitVenuePage(
   did: string,
   limit: number,
   resume: FeedCursor | null,
-): Promise<PageAdmission> {
+): PageAdmission {
   const size = admitLimit(limit)
   return admitPage(
     size === null ? null : ['venueEvents', did, size],

@@ -121,13 +121,16 @@ async function writeRemote(key: string, entry: Entry): Promise<void> {
   }
 }
 
+// Reads whatever the key answers and writes only what the admission allows: an
+// entry can only be there if a page we admitted wrote it, so a cursor refused
+// here still reads its own page back for free.
 async function readThrough<T>(
   key: string,
   fetch: () => Promise<T>,
   keep: (data: NonNullable<T>) => boolean,
-  shared: boolean,
+  shared: boolean | Promise<boolean>,
 ): Promise<T> {
-  const stored = shared ? await readRemote(key) : null
+  const stored = shared === false ? null : await readRemote(key)
   if (stored) {
     remember(key, stored)
     return stored.data as T
@@ -137,7 +140,7 @@ async function readThrough<T>(
   if (Boolean(data) && keep(data as NonNullable<T>)) {
     const entry = { expiresAt: Date.now() + CACHE_TTL_SECONDS * 1000, data }
     remember(key, entry)
-    if (shared) await writeRemote(key, entry)
+    if (await shared) await writeRemote(key, entry)
   }
   return data
 }
@@ -145,7 +148,8 @@ async function readThrough<T>(
 // `keep` rejects answers that must not outlive this request (e.g. an empty store
 // ingestion may fill). `shared: false` is a key outside the space we issue
 // (cache-admission.ts): the bounded in-process layer still answers and
-// coalesces it, redis never sees it.
+// coalesces it, redis never sees it. A pending `shared` is only awaited where
+// it decides a write, so the check it stands for costs a hit nothing.
 export async function cache<T>({
   type,
   params = [],
@@ -155,7 +159,7 @@ export async function cache<T>({
 }: {
   type: CacheType
   params?: unknown[]
-  shared?: boolean
+  shared?: boolean | Promise<boolean>
   fetch: () => Promise<T>
   keep?: (data: NonNullable<T>) => boolean
 }): Promise<T> {
@@ -178,11 +182,15 @@ export async function cache<T>({
 // own answers handed out are admitted: a first page needs none, and each page
 // announces the cursor it mints for the next.
 // `remote` is whether the other instances were told, so a failed write is
-// retried rather than remembered as done.
-type Issued = { expiresAt: number; remote: boolean }
+// retried rather than remembered as done — but not on every request, or a
+// redis that is slow rather than gone puts its timeout in front of each page.
+const ANNOUNCE_RETRY_MS = 5_000
+
+type Issued = { expiresAt: number; remote: boolean; retryAt: number }
 
 const issued = new Map<string, Issued>()
 const ISSUED_MAX_ENTRIES = 1000
+const ISSUED_MARKER = '1'
 
 function issuedKey(params: unknown[]): string {
   return `${KEY_PREFIX}:cache:${CACHE_VERSION}:issued:${paramsHash(params)}`
@@ -198,7 +206,7 @@ async function writeIssued(key: string): Promise<boolean> {
     const write = async () => {
       const redis = await getCacheRedisClient()
       if (!redis) return false
-      await redis.set(key, '1', { EX: CACHE_TTL_SECONDS })
+      await redis.set(key, ISSUED_MARKER, { EX: CACHE_TTL_SECONDS })
       return true
     }
     return await withTimeout(write())
@@ -210,14 +218,20 @@ async function writeIssued(key: string): Promise<boolean> {
 
 export async function announceIssued(params: unknown[]): Promise<void> {
   const key = issuedKey(params)
-  if (issuedLocally(key)?.remote) return
+  const known = issuedLocally(key)
+  if (known && (known.remote || Date.now() < known.retryAt)) return
   // Remembered even when the write fails: this instance did issue the cursor,
   // and only telling the others is left to retry.
   const remote = await writeIssued(key)
+  const now = Date.now()
   rememberIn(
     issued,
     key,
-    { expiresAt: Date.now() + CACHE_TTL_SECONDS * 1000, remote },
+    {
+      expiresAt: now + CACHE_TTL_SECONDS * 1000,
+      remote,
+      retryAt: now + ANNOUNCE_RETRY_MS,
+    },
     ISSUED_MAX_ENTRIES,
   )
 }
@@ -230,7 +244,9 @@ export async function wasIssued(params: unknown[]): Promise<boolean> {
       const redis = await getCacheRedisClient()
       return redis ? redis.get(key) : null
     }
-    return (await withTimeout(read())) !== null
+    // The marker's own value, so a client answering a missing key with anything
+    // but null cannot open the gate.
+    return (await withTimeout(read())) === ISSUED_MARKER
   } catch (error) {
     console.error('[cache] issued read failed', error)
     return false

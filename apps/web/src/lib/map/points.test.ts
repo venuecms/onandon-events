@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { defaultTranslator as t } from '#/lib/i18n/translate'
 import {
   cameraFitKey,
+  mapFitToken,
   pinLabel,
   pinsBounds,
   toMapPins,
@@ -79,6 +80,24 @@ describe('pinLabel', () => {
     })
     const [pin] = toMapPins(toMapPoints([anonymous]))
     expect(pinLabel(t, pin)).toBe('Secret Show')
+  })
+})
+
+describe('mapFitToken', () => {
+  const filters = { q: 'jazz' }
+
+  it('reads a scope change as a new request', () => {
+    expect(mapFitToken(null, filters)).not.toBe(
+      mapFitToken('did:plc:alice', filters),
+    )
+  })
+
+  it('reads a filter change as a new request', () => {
+    expect(mapFitToken(null, filters)).not.toBe(mapFitToken(null, { q: 'ska' }))
+  })
+
+  it('reads the same request as the same one', () => {
+    expect(mapFitToken(null, filters)).toBe(mapFitToken(null, { q: 'jazz' }))
   })
 })
 

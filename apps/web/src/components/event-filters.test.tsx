@@ -70,6 +70,42 @@ describe('the filter bar', () => {
     expect(tagged).toContain('value="drone"')
     expect(tagged).toContain('name="artist"')
   })
+
+  // A submit before hydration rebuilds the whole query from these controls, so
+  // a page param missing here is a page param the search drops.
+  it('carries the page’s own params through the same submit', () => {
+    const carried = renderToStaticMarkup(
+      <EventFilters {...props} carryParams={{ all: 'true' }} />,
+    )
+    expect(carried).toContain('name="all"')
+    expect(carried).toContain('value="true"')
+    expect(html).not.toContain('name="all"')
+  })
+
+  it('drops a geo param a page tries to carry (VEN-1085)', () => {
+    const located = renderToStaticMarkup(
+      <EventFilters
+        {...props}
+        carryParams={{ city: 'Stockholm', lat: '59.3293', all: 'true' }}
+      />,
+    )
+    expect(located).not.toContain('name="city"')
+    expect(located).not.toContain('name="lat"')
+    expect(located).toContain('name="all"')
+  })
+
+  it('lets no carried param shadow a filter and be submitted twice', () => {
+    const shadowed = renderToStaticMarkup(
+      <EventFilters
+        {...props}
+        search={{ tag: ['drone'] }}
+        carryParams={{ q: 'hijack', tag: 'hijack', all: 'true' }}
+      />,
+    )
+    expect(shadowed).not.toContain('hijack')
+    expect(shadowed.match(/name="tag"/g)).toHaveLength(1)
+    expect(shadowed).toContain('name="all"')
+  })
 })
 
 describe('the chips for filters with no control', () => {

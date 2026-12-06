@@ -1,5 +1,5 @@
 import type { Translator } from '#/lib/i18n/translate'
-import type { MapBounds, MapPin } from '@onandon/events-contracts'
+import type { EventFilters, MapBounds, MapPin } from '@onandon/events-contracts'
 
 export * from '@onandon/events-core/map/points'
 
@@ -12,6 +12,15 @@ export type {
   MapScope,
   NearPoint,
 } from '@onandon/events-contracts'
+
+// The identity of a read, scope included: a map still framing the viewer's
+// follows would leave most of the public pins off screen.
+export function mapFitToken(
+  scopeDid: string | null,
+  filters: EventFilters,
+): string {
+  return JSON.stringify([scopeDid, filters])
+}
 
 // Null while the pins are stale: fitting the previous filter's pins would
 // record the new filter as already framed.

@@ -407,6 +407,8 @@ export const sk = {
     other: '{count} podujatí na {where}',
   },
   'map.scope.followed': 'Podujatia z miest, ktoré sleduješ.',
+  'map.scope.showAll': 'Zobraziť všetky podujatia',
+  'map.scope.showFollowed': 'Zobraziť len miesta, ktoré sleduješ',
   'common.aggregated': {
     one: '{count} podujatie zhromaždené z otvoreného sociálneho webu.',
     few: '{count} podujatia zhromaždené z otvoreného sociálneho webu.',

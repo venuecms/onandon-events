@@ -372,6 +372,8 @@ export const de = {
     other: '{count} Veranstaltungen an {where}',
   },
   'map.scope.followed': 'Veranstaltungen von Orten, denen du folgst.',
+  'map.scope.showAll': 'Alle Veranstaltungen anzeigen',
+  'map.scope.showFollowed': 'Nur Orte anzeigen, denen du folgst',
   'common.aggregated': {
     one: '{count} Veranstaltung aus dem offenen Social Web zusammengetragen.',
     other:

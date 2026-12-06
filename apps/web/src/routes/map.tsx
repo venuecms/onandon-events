@@ -6,6 +6,7 @@ import {
 import {
   ClientOnly,
   createFileRoute,
+  Link,
   rootRouteId,
   useLoaderData,
   useNavigate,
@@ -17,11 +18,7 @@ import { EventFilters } from '#/components/event-filters'
 import { MapPinCard } from '#/components/map-pin-card'
 import { MapSkeleton, TextLinesSkeleton } from '#/components/skeletons'
 import { Button } from '#/components/ui/button'
-import {
-  hasActiveFilters,
-  toUrlFilters,
-  urlFilterPatch,
-} from '#/lib/events/filter'
+import { hasActiveFilters, urlFilterPatch } from '#/lib/events/filter'
 import { scrubLocationParams } from '#/lib/events/location-params'
 import {
   locationSelectionOfRegion,
@@ -34,20 +31,31 @@ import { useTrackedFilters } from '#/lib/analytics/use-tracked-filters'
 import { MAP_FRAME } from '#/lib/layout'
 import { useTranslate } from '#/lib/i18n/context'
 import { mapCoverageNote, mapScopeNote } from '#/lib/map/coverage'
+import { mapFitToken } from '#/lib/map/points'
 import { mapEventsQuery } from '#/lib/map/queries'
+import {
+  mapFilters,
+  mapScopeDid,
+  mapScopeParams,
+  mapScopeToggle,
+  toMapSearch,
+} from '#/lib/map/scope'
 import { useHydrated } from '#/lib/use-hydrated'
 import { useLocateMe } from '#/lib/use-locate-me'
 import { useViewerTimeZone } from '#/lib/use-viewer-timezone'
 import type { ErrorComponentProps } from '@tanstack/react-router'
 import type { EventFilters as Filters } from '#/lib/events/types'
+import type { MapSearch } from '#/lib/map/scope'
 
 // maplibre is browser-only and heavy: its own chunk, kept out of SSR.
 const EventMap = lazy(() => import('#/components/event-map'))
 
 const COUNT_LINES = ['w-64', 'w-80']
 
+// toMapSearch is toUrlFilters plus the scope flag, so the location still never
+// reaches a URL (scope.test.ts holds it to that).
 export const Route = createFileRoute('/map')({
-  validateSearch: toUrlFilters,
+  validateSearch: toMapSearch,
   // Before the session read, so a redirecting document never waits on it.
   beforeLoad: async ({ context, location }) => {
     scrubLocationParams('/map', location.search)
@@ -59,8 +67,8 @@ export const Route = createFileRoute('/map')({
   loader: ({ deps, context }) => {
     void context.queryClient.ensureQueryData(
       mapEventsQuery(
-        context.user?.did ?? null,
-        withStoredLocation(deps, readStoredLocation()),
+        mapScopeDid(deps, context.user?.did ?? null),
+        withStoredLocation(mapFilters(deps), readStoredLocation()),
       ),
     )
   },
@@ -94,14 +102,16 @@ function MapError({ reset }: ErrorComponentProps) {
 function MapPage() {
   const t = useTranslate()
   const search = Route.useSearch()
-  const filters = useLocatedFilters(search)
+  const urlFilters = useMemo(() => mapFilters(search), [search])
+  const filters = useLocatedFilters(urlFilters)
   const navigate = useNavigate({ from: Route.fullPath })
   const viewerDid = useLoaderData({ from: rootRouteId })?.did ?? null
+  const scopeDid = mapScopeDid(search, viewerDid)
   const [typing, setTyping] = useState(false)
   // Non-suspense with keepPreviousData, so a refetch failure or filter change
   // never empties the pins (EventMap would refit to the world and back).
   const { data, isPlaceholderData } = useQuery({
-    ...mapEventsQuery(viewerDid, filters),
+    ...mapEventsQuery(scopeDid, filters),
     placeholderData: keepPreviousData,
   })
   const hydrated = useHydrated()
@@ -120,9 +130,12 @@ function MapPage() {
       const urlHalf = urlFilterPatch(patch)
       if (Object.keys(urlHalf).length === 0) return
       void navigate({
-        search: (prev: Filters): Filters => ({
+        // `all` is scope, not a filter: narrowing the public map keeps it
+        // public, and spelled out so that isn't left to the sieve's leftovers.
+        search: (prev: MapSearch): MapSearch => ({
           ...urlFilterPatch(prev),
           ...urlHalf,
+          all: prev.all,
         }),
       })
     },
@@ -146,8 +159,11 @@ function MapPage() {
   // Never ask unprompted: the header control's explainer is on this page too.
 
   const pins = data?.pins ?? []
-  // Refits on a change of request (location included), not on a refetch.
-  const fitToken = useMemo(() => JSON.stringify(filters), [filters])
+  // Refits on a change of request (location and scope included), not on a refetch.
+  const fitToken = useMemo(
+    () => mapFitToken(scopeDid, filters),
+    [scopeDid, filters],
+  )
   const selectedKey = selected?.token === fitToken ? selected.key : null
   const selectedPin = pins.find((pin) => pin.key === selectedKey) ?? null
 
@@ -161,7 +177,12 @@ function MapPage() {
           <TextLinesSkeleton widths={COUNT_LINES} />
         ) : (
           <Suspense fallback={<TextLinesSkeleton widths={COUNT_LINES} />}>
-            <MapCounts viewerDid={viewerDid} search={filters} />
+            <MapCounts
+              scopeDid={scopeDid}
+              filters={filters}
+              search={search}
+              signedIn={viewerDid !== null}
+            />
           </Suspense>
         )}
       </section>
@@ -170,6 +191,7 @@ function MapPage() {
         search={filters}
         onApply={apply}
         onTypingChange={setTyping}
+        carryParams={mapScopeParams(search)}
       />
 
       <div className={MAP_FRAME}>
@@ -216,19 +238,35 @@ function MapPage() {
 }
 
 function MapCounts({
-  viewerDid,
+  scopeDid,
+  filters,
   search,
+  signedIn,
 }: {
-  viewerDid: string | null
-  search: Filters
+  scopeDid: string | null
+  filters: Filters
+  search: MapSearch
+  signedIn: boolean
 }) {
   const t = useTranslate()
-  const { data } = useSuspenseQuery(mapEventsQuery(viewerDid, search))
-  const filtered = hasActiveFilters(search)
+  const { data } = useSuspenseQuery(mapEventsQuery(scopeDid, filters))
+  const filtered = hasActiveFilters(filters)
+  const toggle = mapScopeToggle(data.scope, search, signedIn)
   return (
     <>
+      {/* Inline rather than a flex row: the note is a sentence, and the link
+          has to wrap with it on a phone. */}
       <p className="text-sm text-muted-foreground">
-        {mapScopeNote(t, data, filtered)}
+        {mapScopeNote(t, data, filtered)}{' '}
+        {toggle ? (
+          <Link
+            to="/map"
+            search={toggle.search}
+            className="underline underline-offset-2 hover:text-foreground"
+          >
+            {t(toggle.labelKey)}
+          </Link>
+        ) : null}
       </p>
       <p className="text-sm text-muted-foreground">
         {data.scope === 'needs-location'

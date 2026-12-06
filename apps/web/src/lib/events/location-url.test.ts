@@ -66,17 +66,28 @@ describe('the location never reaches a URL (VEN-1085)', () => {
     }
   })
 
-  it('validates the feed routes with the URL-only normalizer', () => {
-    for (const name of ['index.tsx', 'events.index.tsx', 'map.tsx']) {
+  // /map's normalizer wraps toUrlFilters to add its scope flag; scope.test.ts
+  // holds that wrapper to the same geo-free shape.
+  it('validates the feed routes with a URL-only normalizer', () => {
+    const validators: Record<string, string> = {
+      'index.tsx': 'toUrlFilters',
+      'events.index.tsx': 'toUrlFilters',
+      'map.tsx': 'toMapSearch',
+    }
+    for (const [name, validator] of Object.entries(validators)) {
       const source = withoutComments(read('routes', name))
       expect(source, `${name} validates its search`).toContain(
-        'validateSearch: toUrlFilters',
+        `validateSearch: ${validator}`,
       )
       expect(
         source,
         `${name} must not validate with toEventFilters`,
       ).not.toMatch(/validateSearch:\s*toEventFilters/)
     }
+    expect(
+      withoutComments(read('lib', 'map', 'scope.ts')),
+      'toMapSearch is built on toUrlFilters',
+    ).toMatch(/toUrlFilters\(data\)/)
   })
 
   it('scrubs a legacy link on every route a location filters', () => {
@@ -121,6 +132,10 @@ describe('the location never reaches a URL (VEN-1085)', () => {
     const source = withoutComments(read('components', 'event-filters.tsx'))
     expect(source).toMatch(
       /function filterParamEntries[\s\S]*?LOCATION_FILTER_KEYS/,
+    )
+    // The page's own params feed the same submit, so they owe the same sieve.
+    expect(source).toMatch(
+      /function carriedParamEntries[\s\S]*?LOCATION_FILTER_KEYS/,
     )
   })
 

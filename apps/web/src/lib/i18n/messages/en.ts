@@ -380,6 +380,8 @@ export const en = {
     other: '{count} events at {where}',
   },
   'map.scope.followed': 'Events from venues you follow.',
+  'map.scope.showAll': 'Show All Events',
+  'map.scope.showFollowed': 'Show Only Venues You Follow',
   'common.aggregated': {
     one: '{count} event aggregated from the open social web.',
     other: '{count} events aggregated from the open social web.',

@@ -392,6 +392,8 @@ export const es = {
     other: '{count} eventos en {where}',
   },
   'map.scope.followed': 'Eventos de lugares que sigues.',
+  'map.scope.showAll': 'Ver todos los eventos',
+  'map.scope.showFollowed': 'Ver solo los lugares que sigues',
   'common.aggregated': {
     one: '{count} evento recopilado de la web social abierta.',
     many: '{count} eventos recopilados de la web social abierta.',

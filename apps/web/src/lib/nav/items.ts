@@ -6,6 +6,7 @@ import {
   SparklesIcon,
 } from 'lucide-react'
 import { toUrlFilters } from '#/lib/events/filter'
+import { toMapSearch } from '#/lib/map/scope'
 import type { LucideIcon } from 'lucide-react'
 import type { PlainMessageKey } from '#/lib/i18n/messages'
 
@@ -43,8 +44,11 @@ function destination<T extends NavPath>(
   }
 }
 
+// Each tab's own validator: /map's keeps its scope flag, so tapping Map while
+// already there doesn't silently put a viewer back on the followed map.
 export function tabSearch(item: NavDestination) {
-  return item.carriesSearch ? toUrlFilters : undefined
+  if (!item.carriesSearch) return undefined
+  return item.to === '/map' ? toMapSearch : toUrlFilters
 }
 
 // Shared destinations must keep the bottom bar's order (items.test.ts asserts it).

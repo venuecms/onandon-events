@@ -351,6 +351,8 @@ export const sv = {
     other: '{count} evenemang på {where}',
   },
   'map.scope.followed': 'Evenemang från platser du följer.',
+  'map.scope.showAll': 'Visa alla evenemang',
+  'map.scope.showFollowed': 'Visa bara platser du följer',
   'common.aggregated': {
     one: '{count} evenemang insamlat från det öppna sociala nätet.',
     other: '{count} evenemang insamlade från det öppna sociala nätet.',

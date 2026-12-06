@@ -7,6 +7,7 @@ import {
   geoClearPatch,
   hasGeoCoords,
   toggleTag,
+  toUrlFilters,
 } from '#/lib/events/filter'
 import { saveLocationSelection } from '#/lib/events/location-selection'
 import { cleanParam } from '#/lib/search'
@@ -73,16 +74,37 @@ function filterParamEntries(search: Filters): [string, string | number][] {
   })
 }
 
+// A page param may only add to the filters, never shadow one: the location is
+// not its to put on a URL (VEN-1085), and a name the filters already use would
+// be submitted twice. Derived from the normalizer, so a new filter is reserved
+// as soon as that knows about it.
+function carriedParamEntries(
+  carryParams: Readonly<Record<string, string>> | undefined,
+): [string, string][] {
+  const reserved = new Set<string>([
+    ...Object.keys(toUrlFilters({})),
+    ...LOCATION_FILTER_KEYS,
+  ])
+  return Object.entries(carryParams ?? {}).filter(
+    ([name]) => !reserved.has(name),
+  )
+}
+
 export function EventFilters({
   search,
   onApply,
   onTypingChange,
+  carryParams,
 }: {
   search: Filters
   onApply: (patch: Partial<Filters>) => void
   // True while the box differs from the URL, so the route can hide stale
   // results.
   onTypingChange?: (typing: boolean) => void
+  // Params that are not filters but belong to the page (the map's scope flag).
+  // A native GET submit rebuilds the whole query from named controls, so
+  // anything missing here is dropped by a search made before hydration.
+  carryParams?: Readonly<Record<string, string>>
 }) {
   const t = useTranslate()
   const [query, setQuery] = useState(search.q ?? '')
@@ -201,7 +223,10 @@ export function EventFilters({
         </div>
         {/* Carries the filters through a pre-hydration native GET submit, which
             rebuilds the query from named controls. */}
-        {filterParamEntries(search).map(([name, value]) => (
+        {[
+          ...filterParamEntries(search),
+          ...carriedParamEntries(carryParams),
+        ].map(([name, value]) => (
           <input
             key={`${name}=${value}`}
             type="hidden"

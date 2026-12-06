@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { toUrlFilters } from '#/lib/events/filter'
+import { toMapSearch } from '#/lib/map/scope'
 import { BOTTOM_NAV, HEADER_NAV, SEARCH_AWARE_PATHS, tabSearch } from './items'
 import { en } from '#/lib/i18n/messages'
 import type { PlainMessageKey } from '#/lib/i18n/messages'
@@ -153,7 +154,14 @@ describe('tabSearch', () => {
 
   it('carries the whole search between the search-aware tabs', () => {
     expect(tabSearch(tab('/events'))).toBe(toUrlFilters)
-    expect(tabSearch(tab('/map'))).toBe(toUrlFilters)
+    expect(tabSearch(tab('/map'))).toBe(toMapSearch)
+  })
+
+  it('keeps the map’s scope flag, which toUrlFilters would drop', () => {
+    expect(tabSearch(tab('/map'))?.({ all: 1, q: 'drone' })).toMatchObject({
+      all: true,
+      q: 'drone',
+    })
   })
 
   it('carries nothing to For You, whose location rides the store', () => {

@@ -41,14 +41,14 @@ describe('mapEventsQuery', () => {
     expect(fetchMapEvents).not.toHaveBeenCalled()
   })
 
-  // Which is what makes `?all=1` an edge-cacheable read rather than a session
-  // one, and lets it share the signed-out viewer's entry.
-  it('gives a flagged map the signed-out entry, pins and all', async () => {
-    const flagged = mapScopeDid({ all: true }, VIEWER)
-    expect(mapEventsQuery(flagged, filters).queryKey).toEqual(
+  // Which is what makes the default map an edge-cacheable read rather than a
+  // session one, and lets a signed-in viewer share the signed-out entry.
+  it('gives the default map the signed-out entry, pins and all', async () => {
+    const unflagged = mapScopeDid({}, VIEWER)
+    expect(mapEventsQuery(unflagged, filters).queryKey).toEqual(
       mapEventsQuery(null, filters).queryKey,
     )
-    await run(flagged)
+    await run(unflagged)
     expect(fetchMapEvents).toHaveBeenCalledOnce()
   })
 

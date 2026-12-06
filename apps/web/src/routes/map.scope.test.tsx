@@ -3,6 +3,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { en } from '#/lib/i18n/messages'
+import { defaultTranslator as t } from '#/lib/i18n/translate'
 import type { ComponentType, ReactElement, ReactNode } from 'react'
 import type { Root } from 'react-dom/client'
 import type { MapEventsPayload } from '#/lib/map/points'
@@ -130,7 +131,7 @@ beforeEach(() => {
   ;(globalThis as ActGlobal).IS_REACT_ACT_ENVIRONMENT = true
   mocks.search = {}
   mocks.viewerDid = VIEWER
-  mocks.scope = 'followed'
+  mocks.scope = 'all'
   mocks.keys = []
   mocks.apply = null
   mocks.carryParams = undefined
@@ -150,80 +151,93 @@ afterEach(() => {
 })
 
 describe('the map’s scope link (VEN-1203)', () => {
-  it('offers the whole index beside the followed note', () => {
-    render(<MapPage />)
-    const link = scopeLink()
-    expect(container.textContent).toContain(en['map.scope.followed'])
-    expect(link?.textContent).toBe(en['map.scope.showAll'])
-    expect(JSON.parse(link?.dataset.search ?? 'null')).toMatchObject({
-      all: true,
-    })
-  })
-
-  it('reads the public map once the flag is on, for no viewer in particular', () => {
-    mocks.search = { all: true }
-    mocks.scope = 'all'
+  it('reads the whole index for a signed-in viewer by default', () => {
     render(<MapPage />)
     expect(mocks.keys.length).toBeGreaterThan(0)
     for (const key of mocks.keys) expect(key[1]).toBeNull()
+    expect(container.textContent).toContain(
+      t('common.aggregated', { count: 900 }),
+    )
   })
 
-  // Or the flag reaches /v1/map/events as a query param and splits the public
-  // map's edge cache in two.
-  it('keeps the flag out of the filters it reads with', () => {
-    mocks.search = { all: true, q: 'drone' }
-    mocks.scope = 'all'
-    render(<MapPage />)
-    expect(mocks.keys.length).toBeGreaterThan(0)
-    for (const key of mocks.keys) {
-      expect(key[2]).toMatchObject({ q: 'drone' })
-      expect(Object.keys(key[2] as object)).not.toContain('all')
-    }
-  })
-
-  it('keeps the way back, with the flag off', () => {
-    mocks.search = { all: true, q: 'drone' }
-    mocks.scope = 'all'
+  it('offers the follows beside the index-wide note', () => {
     render(<MapPage />)
     const link = scopeLink()
     expect(link?.textContent).toBe(en['map.scope.showFollowed'])
-    const search = JSON.parse(link?.dataset.search ?? 'null') as MapSearch
-    expect(search.all).toBeUndefined()
-    expect(search.q).toBe('drone')
+    expect(JSON.parse(link?.dataset.search ?? 'null')).toMatchObject({
+      following: true,
+    })
   })
 
-  it('reads the followed map for a viewer with the flag off', () => {
+  it('reads the followed map once the flag is on', () => {
+    mocks.search = { following: true }
+    mocks.scope = 'followed'
     render(<MapPage />)
     expect(mocks.keys.length).toBeGreaterThan(0)
     for (const key of mocks.keys) expect(key[1]).toBe(VIEWER)
   })
 
-  it('offers nothing to a signed-out viewer, who already sees every event', () => {
-    mocks.viewerDid = null
+  // Or the flag reaches /v1/map/events as a query param nobody reads.
+  it('keeps the flag out of the filters it reads with', () => {
+    mocks.search = { following: true, q: 'drone' }
+    mocks.scope = 'followed'
+    render(<MapPage />)
+    expect(mocks.keys.length).toBeGreaterThan(0)
+    for (const key of mocks.keys) {
+      expect(key[2]).toMatchObject({ q: 'drone' })
+      expect(Object.keys(key[2] as object)).not.toContain('following')
+    }
+  })
+
+  it('keeps the way back, with the flag off', () => {
+    mocks.search = { following: true, q: 'drone' }
+    mocks.scope = 'followed'
+    render(<MapPage />)
+    const link = scopeLink()
+    expect(container.textContent).toContain(en['map.scope.followed'])
+    expect(link?.textContent).toBe(en['map.scope.showAll'])
+    const search = JSON.parse(link?.dataset.search ?? 'null') as MapSearch
+    expect(search.following).toBeUndefined()
+    expect(search.q).toBe('drone')
+  })
+
+  // The followed read falls through to the public map where the follows have
+  // nothing plottable, and this link is the only thing that clears the flag.
+  it('keeps the way back where the follows plotted nothing', () => {
+    mocks.search = { following: true }
     mocks.scope = 'all'
+    render(<MapPage />)
+    expect(scopeLink()?.textContent).toBe(en['map.scope.showAll'])
+  })
+
+  it('offers nothing to a signed-out viewer, who has no follows to show', () => {
+    mocks.viewerDid = null
     render(<MapPage />)
     expect(scopeLink()).toBeNull()
   })
 
-  it('narrowing the public map keeps it public', () => {
-    mocks.search = { all: true }
-    mocks.scope = 'all'
+  it('narrowing the followed map keeps it followed', () => {
+    mocks.search = { following: true }
+    mocks.scope = 'followed'
     render(<MapPage />)
     act(() => {
       mocks.apply?.({ q: 'drone' })
     })
     const [to] = mocks.navigate.mock.calls[0] as [NavigateTo]
-    expect(to.search({ all: true })).toEqual({ q: 'drone', all: true })
+    expect(to.search({ following: true })).toEqual({
+      q: 'drone',
+      following: true,
+    })
   })
 
   it('hands the bar the flag, so a search made before hydration keeps it', () => {
-    mocks.search = { all: true }
-    mocks.scope = 'all'
+    mocks.search = { following: true }
+    mocks.scope = 'followed'
     render(<MapPage />)
-    expect(mocks.carryParams).toEqual({ all: 'true' })
+    expect(mocks.carryParams).toEqual({ following: 'true' })
   })
 
-  it('hands the bar nothing on the followed map', () => {
+  it('hands the bar nothing on the default map', () => {
     render(<MapPage />)
     expect(mocks.carryParams).toBeUndefined()
   })

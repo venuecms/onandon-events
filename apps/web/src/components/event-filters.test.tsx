@@ -75,23 +75,23 @@ describe('the filter bar', () => {
   // a page param missing here is a page param the search drops.
   it('carries the page’s own params through the same submit', () => {
     const carried = renderToStaticMarkup(
-      <EventFilters {...props} carryParams={{ all: 'true' }} />,
+      <EventFilters {...props} carryParams={{ following: 'true' }} />,
     )
-    expect(carried).toContain('name="all"')
+    expect(carried).toContain('name="following"')
     expect(carried).toContain('value="true"')
-    expect(html).not.toContain('name="all"')
+    expect(html).not.toContain('name="following"')
   })
 
   it('drops a geo param a page tries to carry (VEN-1085)', () => {
     const located = renderToStaticMarkup(
       <EventFilters
         {...props}
-        carryParams={{ city: 'Stockholm', lat: '59.3293', all: 'true' }}
+        carryParams={{ city: 'Stockholm', lat: '59.3293', following: 'true' }}
       />,
     )
     expect(located).not.toContain('name="city"')
     expect(located).not.toContain('name="lat"')
-    expect(located).toContain('name="all"')
+    expect(located).toContain('name="following"')
   })
 
   it('lets no carried param shadow a filter and be submitted twice', () => {
@@ -99,12 +99,12 @@ describe('the filter bar', () => {
       <EventFilters
         {...props}
         search={{ tag: ['drone'] }}
-        carryParams={{ q: 'hijack', tag: 'hijack', all: 'true' }}
+        carryParams={{ q: 'hijack', tag: 'hijack', following: 'true' }}
       />,
     )
     expect(shadowed).not.toContain('hijack')
     expect(shadowed.match(/name="tag"/g)).toHaveLength(1)
-    expect(shadowed).toContain('name="all"')
+    expect(shadowed).toContain('name="following"')
   })
 })
 

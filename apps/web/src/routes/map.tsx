@@ -130,12 +130,13 @@ function MapPage() {
       const urlHalf = urlFilterPatch(patch)
       if (Object.keys(urlHalf).length === 0) return
       void navigate({
-        // `all` is scope, not a filter: narrowing the public map keeps it
-        // public, and spelled out so that isn't left to the sieve's leftovers.
+        // `following` is scope, not a filter: narrowing the followed map keeps
+        // it followed, and spelled out so that isn't left to the sieve's
+        // leftovers.
         search: (prev: MapSearch): MapSearch => ({
           ...urlFilterPatch(prev),
           ...urlHalf,
-          all: prev.all,
+          following: prev.following,
         }),
       })
     },
@@ -251,7 +252,7 @@ function MapCounts({
   const t = useTranslate()
   const { data } = useSuspenseQuery(mapEventsQuery(scopeDid, filters))
   const filtered = hasActiveFilters(filters)
-  const toggle = mapScopeToggle(data.scope, search, signedIn)
+  const toggle = mapScopeToggle(search, signedIn)
   return (
     <>
       {/* Inline rather than a flex row: the note is a sentence, and the link

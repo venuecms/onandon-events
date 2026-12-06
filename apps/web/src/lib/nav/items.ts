@@ -45,7 +45,7 @@ function destination<T extends NavPath>(
 }
 
 // Each tab's own validator: /map's keeps its scope flag, so tapping Map while
-// already there doesn't silently put a viewer back on the followed map.
+// already there doesn't silently put a viewer back on the default map.
 export function tabSearch(item: NavDestination) {
   if (!item.carriesSearch) return undefined
   return item.to === '/map' ? toMapSearch : toUrlFilters

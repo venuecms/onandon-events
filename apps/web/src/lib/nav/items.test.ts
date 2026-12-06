@@ -158,8 +158,10 @@ describe('tabSearch', () => {
   })
 
   it('keeps the map’s scope flag, which toUrlFilters would drop', () => {
-    expect(tabSearch(tab('/map'))?.({ all: 1, q: 'drone' })).toMatchObject({
-      all: true,
+    expect(
+      tabSearch(tab('/map'))?.({ following: 1, q: 'drone' }),
+    ).toMatchObject({
+      following: true,
       q: 'drone',
     })
   })
